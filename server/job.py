@@ -8,7 +8,6 @@ import secrets
 import subprocess
 import sys
 import time
-import urllib.request
 
 MIB=1024**2
 SLOTS=3
@@ -17,7 +16,7 @@ BUDGET=420
 SOFT=1100
 ROOT=Path(__file__).resolve().parent
 CG=Path('/sys/fs/cgroup/yagpt.slice')
-STATUS='http://127.0.0.1:47822/status'
+SLC_SOCKET='/var/lib/yagpt/.local/share/slc/control.sock'
 
 
 def available():
@@ -70,9 +69,11 @@ def slot():
 
 
 def monitored():
-    api=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with api.open(STATUS,timeout=2) as res:
-        return res.read(64).startswith(b'online ')
+    result=subprocess.run(['sudo','-n','-u','yagpt','/usr/bin/curl','--noproxy','*',
+                           '-fsS','--max-time','3','--unix-socket',SLC_SOCKET,'http://localhost/status'],
+                          capture_output=True,timeout=6)
+    parts=result.stdout.split()
+    return result.returncode==0 and len(parts)>=3 and parts[0]==b'online' and parts[2]==b'yagpt'
 
 
 def run(text):

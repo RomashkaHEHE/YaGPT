@@ -3,8 +3,18 @@ import json
 import re
 import subprocess
 import sys
-import urllib.request
-from pathlib import Path
+SLC_SOCKET = "/var/lib/yagpt/.local/share/slc/control.sock"
+
+
+def monitored():
+    try:
+        result = subprocess.run(["/usr/bin/curl", "--noproxy", "*", "-fsS", "--max-time", "3",
+                                 "--unix-socket", SLC_SOCKET, "http://localhost/status"],
+                                capture_output=True, timeout=5)
+        parts = result.stdout.split()
+        return result.returncode == 0 and len(parts) >= 3 and parts[0] == b"online" and parts[2] == b"yagpt"
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 def answer(payload):
     prompt = payload["text"]
@@ -13,10 +23,8 @@ def answer(payload):
         raise ValueError()
     if thread and not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",thread):
         raise ValueError()
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
-            "http://127.0.0.1:47822/status",timeout=3) as r:
-        if not r.read(64).startswith(b"online "):
-            return {"error":"Мониторинг недоступен. Запрос не запускался."}
+    if not monitored():
+        return {"error":"Мониторинг недоступен. Запрос не запускался."}
     args=["/usr/local/lib/yagpt/bin/codex","exec"]
     if thread:
         args.append("resume")

@@ -41,5 +41,20 @@ class TestBot(unittest.TestCase):
             bot.handle(message(1,'/new'),self.state)
             self.assertNotIn('thread',self.state)
 
+    def test_delivery_recovers_without_second_codex_turn(self):
+        state={'owner':1,'outbox':['first','second']}
+        with patch.object(bot,'tg',side_effect=[{},TimeoutError(),{}]) as tg:
+            with self.assertRaises(TimeoutError):bot.deliver(state)
+            self.assertEqual(state['outbox'],['second'])
+            bot.deliver(state)
+            self.assertEqual([x.kwargs['text'] for x in tg.call_args_list],['first','second','second'])
+
+    def test_remote_turn_uses_stdin(self):
+        with patch.dict(os.environ,{'YAGPT_RELAY':'relay@example.org'}), patch.object(bot.subprocess,'run') as run:
+            run.return_value.stdout=b'{"text":"ok"}'
+            self.assertEqual(bot.turn('private text',None)['text'],'ok')
+            self.assertNotIn('private text',str(run.call_args.args))
+            self.assertIn(b'private text',run.call_args.kwargs['input'])
+
 if __name__=='__main__':
     unittest.main()

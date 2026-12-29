@@ -1,8 +1,7 @@
 [Unit]
 Description=YaGPT private Telegram adapter
 Wants=network-online.target
-After=network-online.target yagpt-dialog.socket
-Requires=yagpt-dialog.socket
+After=network-online.target
 
 [Service]
 User=yagpt-telegram

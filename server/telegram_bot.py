@@ -7,7 +7,9 @@ import os
 from pathlib import Path
 import re
 import socket
+import subprocess
 import time
+import urllib.error
 import urllib.request
 
 STATE = Path('state.json')
@@ -60,10 +62,19 @@ def transcribe(data):
 
 
 def turn(text,thread):
+    line=json.dumps(dict(text=text,thread=thread)).encode()+b'\n'
+    remote=os.getenv('YAGPT_RELAY')
+    if remote:
+        args=['/usr/bin/ssh','-T','-F','/dev/null','-i','/etc/yagpt-link/identity',
+              '-o','UserKnownHostsFile=/etc/yagpt-link/known_hosts','-o','IdentitiesOnly=yes',
+              '-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=8',
+              '-o','ServerAliveInterval=20','-o','ServerAliveCountMax=3',remote,'dialog']
+        result=subprocess.run(args,input=line,capture_output=True,timeout=920,check=True)
+        return json.loads(result.stdout)
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(905)
         s.connect('/run/yagpt-dialog.sock')
-        s.sendall(json.dumps(dict(text=text,thread=thread)).encode()+b'\n')
+        s.sendall(line)
         return json.loads(s.makefile('rb').readline())
 
 
@@ -109,7 +120,8 @@ def handle(msg,state):
     if not text:return 'Поддерживаются текст и голосовые.'
     try:
         answer=turn(text,state.get('thread'))
-    except Exception:
+    except Exception as exc:
+        print('Codex relay:',type(exc).__name__,flush=True)
         return 'Ответ не получен. Не повторяйте действие, пока не проверите результат.'
     if 'error' in answer:return answer['error']
     state['thread']=answer['thread']
@@ -117,22 +129,48 @@ def handle(msg,state):
     return answer['text']
 
 
+def deliver(state):
+    while state.get('outbox'):
+        part=state['outbox'][0]
+        tg('sendMessage',chat_id=state['owner'],text=part,link_preview_options={'is_disabled':True})
+        state['outbox'].pop(0)
+        save(state)
+
+
 def main():
     os.umask(0o077)
     state=json.loads(STATE.read_text())
+    ready=False
     while True:
         try:
-            for update in tg('getUpdates',offset=state.get('offset',0),timeout=20,limit=1,allowed_updates=['message']):
+            stage='delivery'
+            deliver(state)
+            stage='poll'
+            updates=tg('getUpdates',offset=state.get('offset',0),timeout=20 if ready else 1,limit=1,allowed_updates=['message'])
+            if not ready:
+                print('Telegram polling ready',flush=True)
+                ready=True
+            for update in updates:
+                stage='handle'
                 msg=update.get('message',{})
                 state['offset']=update['update_id']+1
                 save(state)  # never replay a command automatically after a crash
-                if time.time()-msg.get('date',0)>900:continue
-                reply=handle(msg,state)
+                if time.time()-msg.get('date',0)>900:
+                    if not state.get('owner') or msg.get('chat',{}).get('id')!=state['owner']:continue
+                    reply='Сообщение старше 15 минут. Не выполнял. Пришлите заново, если актуально.'
+                else:
+                    reply=handle(msg,state)
                 if reply:
-                    for part in range(0,len(reply),1900):
-                        tg('sendMessage',chat_id=state['owner'],text=reply[part:part+1900],link_preview_options={'is_disabled':True})
+                    state['outbox']=[reply[i:i+1900] for i in range(0,len(reply),1900)]
+                    save(state)
+        except urllib.error.HTTPError as exc:
+            print('Telegram adapter:',stage,'HTTP',exc.code,flush=True)
+            if stage=='delivery' and exc.code in (400,403):
+                state['outbox']=[]
+                save(state)
+            time.sleep(5)
         except Exception as exc:
-            print('Telegram adapter:',type(exc).__name__,flush=True)
+            print('Telegram adapter:',stage,type(exc).__name__,flush=True)
             time.sleep(3)
 
 

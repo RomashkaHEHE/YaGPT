@@ -4,7 +4,8 @@ Description=YaGPT private chat socket
 [Socket]
 ListenStream=/run/yagpt-dialog.sock
 SocketUser=yagpt-telegram
-SocketMode=0600
+SocketGroup=yagpt-relay
+SocketMode=0660
 Accept=yes
 MaxConnections=2
 RemoveOnStop=yes

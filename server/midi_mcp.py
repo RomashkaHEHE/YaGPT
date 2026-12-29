@@ -1,0 +1,67 @@
+"""Small stdio MCP server. No Telegram or home credentials in the model process."""
+import json
+import socket
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import conversation
+
+SCENES = ("свеча", "ночь", "лава", "выкл")
+TOOLS = [
+    dict(name="task_lookup",description="Проверить задачи владельца. Без номера — последние задачи, с номером — результат конкретной.",
+         inputSchema={"type":"object","properties":{"id":{"type":"integer","minimum":1,"maximum":999999999}},"additionalProperties":False}),
+    dict(name="midi_status", description="Текущая доступность, яркость дисплея и режим «Не беспокоить» Яндекс Станции Миди.",
+         inputSchema={"type":"object","properties":{},"additionalProperties":False}),
+    dict(name="midi_light", description="Включить по просьбе владельца световую сцену на Миди или выключить её. Сцена действует до смены.",
+         inputSchema={"type":"object","properties":{"scene":{"type":"string","enum":list(SCENES)}},"required":["scene"],"additionalProperties":False}),
+]
+
+
+def invoke(name, args):
+    if name=="task_lookup":
+        n=args.get("id")
+        if n is not None and (type(n)!=int or not 1<=n<=999999999):raise ValueError()
+        text=conversation.route('/result '+str(n) if n else '/tasks','telegram')
+        return {"content":[{"type":"text","text":text[:12000]}]}
+    if name=="midi_status" and args=={}:
+        action="status"
+    elif name=="midi_light" and set(args)=={"scene"} and args["scene"] in SCENES:
+        action=args["scene"]
+    else:
+        raise ValueError()
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(19)
+        s.connect("/run/yagpt-home.sock")
+        s.sendall(json.dumps({"action":action}).encode()+b"\n")
+        data=json.loads(s.makefile("rb").readline(4096))
+    return {"content":[{"type":"text","text":data.get("text") or data["error"]}],"isError":"error" in data}
+
+
+def dispatch(msg):
+    method=msg.get("method")
+    p=msg.get("params",{})
+    reply={"jsonrpc":"2.0","id":msg["id"]}
+    if method=="initialize":
+        version=p.get("protocolVersion")
+        if version not in ("2024-11-05","2025-03-26","2025-06-18","2025-11-25"):
+            version="2025-11-25"
+        result={"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"yagpt-midi","version":"1.0.0"}}
+    elif method=="ping":
+        result={}
+    elif method=="tools/list":
+        result={"tools":TOOLS}
+    elif method=="tools/call":
+        try:
+            result=invoke(p.get("name"),p.get("arguments",{}))
+        except (OSError,ValueError,TypeError,KeyError):
+            result={"isError":True,"content":[{"type":"text","text":"Нет подтверждения от Миди."}]}
+    else:
+        return {**reply,"error":{"code":-32601,"message":"Unknown method"}}
+    return {**reply,"result":result}
+
+
+if __name__=="__main__":
+    for line in sys.stdin.buffer:
+        msg=json.loads(line)
+        if "id" in msg:
+            print(json.dumps(dispatch(msg)),flush=True)

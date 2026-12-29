@@ -7,7 +7,7 @@ SocketUser=yagpt-telegram
 SocketGroup=yagpt-relay
 SocketMode=0660
 Accept=yes
-MaxConnections=2
+MaxConnections=6
 RemoveOnStop=yes
 
 [Install]

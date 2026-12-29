@@ -5,6 +5,8 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import conversation as sessions
 SLC_SOCKET = "/var/lib/yagpt/.local/share/slc/control.sock"
 HOME_SOCKET = "/run/yagpt-home.sock"
 CONFIG = Path("/var/lib/yagpt/.codex/config.toml")
@@ -51,14 +53,25 @@ def quick(text,model):
             return {'error':'Нет подтверждения от контроллера Миди.'}
 
 
-def instructions(model):
-    return (f"Ты Джарвис, персональный помощник YaGPT для Яндекс Станции Миди. Сейчас владелец пишет через Telegram. "
+def instructions(model,group=False):
+    if group:
+        return ("Ты Джарвис. Владелец обратился к тебе в группе Telegram; ответ виден всей группе. "
+                "Не используй файлы, инструменты или личную историю. Ответь на вопрос по-русски. "
+                "Поддерживаются Rich Markdown и формулы LaTeX между $$ на отдельной строке.")
+    return (f"Ты Джарвис, персональный помощник YaGPT для Яндекс Станции Миди. Канал сообщения указан в начале реплики. "
+            "У владельца общий диалог Telegram и Станции. Для Станции отвечай коротко без разметки. "
+            "Фоновый исполнитель работает отдельно: /task, /tasks и /result обрабатываются сервисом. "
+            "Чтобы узнать ход или прочесть результат задачи, используй task_lookup. Не придумывай сроки. "
             f"Текущая модель Codex: {model}. Это серверный сеанс, не интерфейс пользователя. "
-            "Отвечай естественно, кратко и точно по-русски, без Markdown и навязанной роли. "
+            "Отвечай естественно и точно по-русски. Telegram поддерживает Rich Markdown: заголовки, таблицы, "
+            "блоки кода и LaTeX ($...$ в тексте, $$...$$ отдельным абзацем). Не оборачивай весь ответ в код. "
+            "Твой ответ сам отправляется в этот чат адаптером. Не заявляй о проверке кода без фактической проверки. "
             "Можешь работать с файлами текущего проекта, терминалом и поиском. "
+            "Когда нужны показания Миди, вызывай midi_status. Для явной просьбы сменить сцену используй midi_light. "
+            "Сообщай об успехе только по подтверждению инструмента. Не проси точную команду вместо выполнения просьбы. "
             "Прямого доступа к микрофонам и личным перепискам нет. Не выдумывай действия или состояние устройств. "
-            "Команды /status и /light свеча, ночь, лава, выкл обрабатываются отдельно. "
-            "Если спрашивают о возможностях, начни с полезного примера для Миди.")
+            "Бот узнаёт о группах из обновлений Telegram. Владелец включает ответы в группе командой /bind с именем бота. "
+            "В личке /groups показывает известные чаты, /format демонстрирует оформление.")
 
 
 def monitored():
@@ -72,6 +85,8 @@ def monitored():
         return False
 
 def answer(payload):
+    if 'notifications' in payload:
+        return sessions.notifications(payload['notifications'])
     prompt = payload["text"]
     thread = payload.get("thread")
     if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>16000:
@@ -79,20 +94,46 @@ def answer(payload):
     if thread and not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",thread):
         raise ValueError()
     model=model_id()
-    route=quick(prompt,model)
+    group=payload.get("group") is True
+    channel=payload.get("channel","telegram")
+    if not group:
+        shortcut=sessions.route(prompt,channel,thread)
+        if shortcut:return {"text":shortcut}
+    route=None if group else quick(prompt,model)
     if route:
         return route
+    if group:
+        return generate(prompt,thread,model,"group")
+    return sessions.owner_turn(prompt,channel,lambda ref:generate(prompt,ref,model,channel))
+
+
+def generate(prompt,thread,model,channel,directory=None):
+    group=channel=="group"
+    if not group:
+        source=sessions.CHANNELS.get(channel,"Фоновое задание")
+        prompt=f"[Источник: {source}]\n"+prompt
     if not monitored():
         return {"error":"Мониторинг недоступен. Запрос не запускался."}
     args=["/usr/local/lib/yagpt/bin/codex","exec"]
     if thread:
         args.append("resume")
     args+=["--json","--skip-git-repo-check","--model",model,
-           "-c","developer_instructions="+json.dumps(instructions(model),ensure_ascii=False)]
+           "-c","developer_instructions="+json.dumps(instructions(model,group),ensure_ascii=False)]
+    if group:
+        args+=["-c","features.shell_tool=false","-c","features.plugins=false",
+               "--web-search","disabled","-c","features.multi_agent_v2=false"]
+    else:
+        args+=["-c",'mcp_servers.midi.command="/usr/bin/python3"',
+               "-c",'mcp_servers.midi.args=["-I","-S","/usr/local/lib/yagpt/midi_mcp.py"]',
+               "-c",'mcp_servers.midi.tools.midi_status.approval_mode="approve"',
+               "-c",'mcp_servers.midi.tools.task_lookup.approval_mode="approve"',
+               "-c",'mcp_servers.midi.tools.midi_light.approval_mode="approve"',
+               "-c",'mcp_servers.midi.tool_timeout_sec=22']
     if thread:
         args.append(thread)
     args.append("-")
-    proc=subprocess.run(args,input=prompt.encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=870)
+    prior=sessions.baseline(thread)
+    proc=subprocess.run(args,input=prompt.encode(),cwd=directory,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=870)
     result=[]
     complete=False
     for line in proc.stdout.splitlines():
@@ -104,6 +145,8 @@ def answer(payload):
             thread=event["thread_id"]
         if event.get("type")=="turn.completed":
             complete=True
+            if prior is not None:
+                sessions.usage(channel,model,event.get("usage"),prior)
         item=event.get("item") or {}
         if event.get("type")=="item.completed" and item.get("type")=="agent_message":
             result.append(item["text"])

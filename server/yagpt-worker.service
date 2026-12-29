@@ -1,0 +1,26 @@
+[Unit]
+Description=YaGPT asynchronous Codex jobs
+After=yagpt-slc.service
+
+[Service]
+User=yagpt
+Group=yagpt
+Slice=yagpt.slice
+WorkingDirectory=/var/lib/yagpt/work/background
+EnvironmentFile=/etc/yagpt/provider.env
+Environment=HOME=/var/lib/yagpt
+Environment=PATH=/usr/local/lib/yagpt/codex-resources:/usr/local/lib/yagpt/codex-path:/usr/local/lib/yagpt/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I -S /usr/local/lib/yagpt/task_worker.py
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadWritePaths=/var/lib/yagpt/.codex /var/lib/yagpt/work/background /var/lib/yagpt/conversations
+UMask=0077
+MemoryMax=850M
+TasksMax=110
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

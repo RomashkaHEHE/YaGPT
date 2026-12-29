@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import hmac
+import html
 import json
 import os
 from pathlib import Path
@@ -99,7 +100,11 @@ def handle(msg,state):
         save(state)
         return 'Начат новый диалог.'
     if text.startswith('/start') or text=='/help':
-        return 'Текст сразу передаётся Джарвису. Голосовые — через RouterAI с подтверждением. /new — новый диалог.'
+        return ('Я Джарвис. Спроси «Какая яркость дисплея?» или напиши «Включи свечу на колонке».\n\n'
+                '/status — Миди и агент\n/model — выбранная модель\n/light — световые сцены\n'
+                '/new — новый диалог\n\nГолосовое до 45 секунд: /ok — выполнить, /cancel — отменить.')
+    if text=='/light':
+        return 'Напиши «Включи свечу», «Включи ночник», «Включи лава-лампу» или «Выключи подсветку».'
     if 'voice' in msg:
         state.pop('pending',None)
         save(state)
@@ -124,15 +129,24 @@ def handle(msg,state):
         print('Codex relay:',type(exc).__name__,flush=True)
         return 'Ответ не получен. Не повторяйте действие, пока не проверите результат.'
     if 'error' in answer:return answer['error']
-    state['thread']=answer['thread']
+    if answer.get('thread'):
+        state['thread']=answer['thread']
     save(state)
     return answer['text']
+
+
+def formatted(part):
+    def wrap(m):
+        if m[1] is not None:
+            return '<b>'+m[1]+'</b>'
+        return '<code>'+m[2]+'</code>'
+    return re.sub(r'\*\*([^*\n]+)\*\*|`([^`\n]+)`',wrap,html.escape(part,quote=False))
 
 
 def deliver(state):
     while state.get('outbox'):
         part=state['outbox'][0]
-        tg('sendMessage',chat_id=state['owner'],text=part,link_preview_options={'is_disabled':True})
+        tg('sendMessage',chat_id=state['owner'],text=formatted(part),parse_mode='HTML',link_preview_options={'is_disabled':True})
         state['outbox'].pop(0)
         save(state)
 

@@ -1,0 +1,12 @@
+[Unit]
+Description=YaGPT Midi light and status
+
+[Socket]
+ListenStream=/run/yagpt-home.sock
+SocketUser=yagpt
+SocketMode=0600
+Accept=yes
+MaxConnections=3
+
+[Install]
+WantedBy=sockets.target

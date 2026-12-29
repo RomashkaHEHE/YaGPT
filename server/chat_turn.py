@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import conversation as sessions
+import personas
 SLC_SOCKET = "/var/lib/yagpt/.local/share/slc/control.sock"
 HOME_SOCKET = "/run/yagpt-home.sock"
 CONFIG = Path("/var/lib/yagpt/.codex/config.toml")
@@ -70,8 +71,12 @@ def instructions(model,group=False):
             "Когда нужны показания Миди, вызывай midi_status. Для явной просьбы сменить сцену используй midi_light. "
             "Сообщай об успехе только по подтверждению инструмента. Не проси точную команду вместо выполнения просьбы. "
             "Прямого доступа к микрофонам и личным перепискам нет. Не выдумывай действия или состояние устройств. "
-            "Бот узнаёт о группах из обновлений Telegram. Владелец включает ответы в группе командой /bind с именем бота. "
-            "В личке /groups показывает известные чаты, /format демонстрирует оформление.")
+            "По просьбе владельца создать агента используй agent_save, для изменения сначала agent_list. "
+            "Профили не создают новые интеграции сами по себе. Если нет нужного доступа, явно скажи, чего не хватает. "
+            "Владелец может попросить подключить семейный чат обычным текстом. Если группы нет в обновлениях, "
+            "Telegram предложит выбрать её. Для групп с privacy mode нужно упоминание бота или ответ на его сообщение. "
+            "У участников семьи отдельные диалоги без инструментов владельца. /groups — список, /format — пример, "
+            "«Верни разговор про видеокарты» — поиск по названиям и кратким выдержкам.")
 
 
 def monitored():
@@ -97,6 +102,19 @@ def answer(payload):
     group=payload.get("group") is True
     channel=payload.get("channel","telegram")
     if not group:
+        if prompt.strip().casefold() in ('мои агенты','покажи агентов','/agents'):
+            return {"text":'\n'.join('• '+k.capitalize()+' — '+v['purpose'][:130] for k,v in personas.catalog().items()) or 'Пока нет дополнительных агентов.'}
+        target=personas.match(prompt)
+        if target and channel in ('telegram','voice','station'):
+            profile,message=target
+            with sessions.database() as c:
+                row=c.execute('SELECT ref,touched FROM agents WHERE name=?',(profile['name'],)).fetchone()
+            ref=row['ref'] if row and sessions.stamp()-row['touched']<sessions.TTL else None
+            result=generate(message,ref,model,channel,profile=profile)
+            if result.get('thread'):
+                with sessions.database() as c:
+                    c.execute('INSERT OR REPLACE INTO agents VALUES(?,?,?)',(profile['name'],result['thread'],sessions.stamp()))
+            return result
         shortcut=sessions.route(prompt,channel,thread)
         if shortcut:return {"text":shortcut}
     route=None if group else quick(prompt,model)
@@ -107,7 +125,7 @@ def answer(payload):
     return sessions.owner_turn(prompt,channel,lambda ref:generate(prompt,ref,model,channel))
 
 
-def generate(prompt,thread,model,channel,directory=None):
+def generate(prompt,thread,model,channel,directory=None,profile=None):
     group=channel=="group"
     if not group:
         source=sessions.CHANNELS.get(channel,"Фоновое задание")
@@ -117,12 +135,19 @@ def generate(prompt,thread,model,channel,directory=None):
     args=["/usr/local/lib/yagpt/bin/codex","exec"]
     if thread:
         args.append("resume")
+    rules=instructions(model,group)
+    if profile:
+        rules=("Ты персональный помощник владельца по имени "+profile['name']+". "+profile['purpose']+
+               " Приоритетные сайты: "+', '.join(profile['sites'])+". Не утверждай, что имеешь интеграцию, если она не подключена.")
     args+=["--json","--skip-git-repo-check","--model",model,
-           "-c","developer_instructions="+json.dumps(instructions(model,group),ensure_ascii=False)]
+           "-c","developer_instructions="+json.dumps(rules,ensure_ascii=False)]
     if group:
         args+=["-c","features.shell_tool=false","-c","features.plugins=false",
                "--web-search","disabled","-c","features.multi_agent_v2=false"]
     else:
+        if not profile and channel in ('telegram','voice'):
+            args+=["-c",'mcp_servers.midi.tools.agent_list.approval_mode="approve"',
+                   "-c",'mcp_servers.midi.tools.agent_save.approval_mode="approve"']
         args+=["-c",'mcp_servers.midi.command="/usr/bin/python3"',
                "-c",'mcp_servers.midi.args=["-I","-S","/usr/local/lib/yagpt/midi_mcp.py"]',
                "-c",'mcp_servers.midi.tools.midi_status.approval_mode="approve"',

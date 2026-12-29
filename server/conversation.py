@@ -24,12 +24,46 @@ def database():
           model TEXT, input INTEGER, cached INTEGER, output INTEGER);
         CREATE TABLE IF NOT EXISTS flags(k TEXT PRIMARY KEY, v TEXT);
         CREATE TABLE IF NOT EXISTS lanes(name TEXT PRIMARY KEY, ref TEXT);
+        CREATE TABLE IF NOT EXISTS topic(ref TEXT PRIMARY KEY, title TEXT, brief TEXT);
+        CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, ref TEXT, touched INTEGER);
         """)
         with c:yield c
 
 
 def stamp():
     return int(time.time())
+
+
+def excerpt(text,limit):
+    line=' '.join(text.split())
+    line=re.sub(r'(?i)\b(?:token|secret|пароль|ключ|bearer)\s*[:=]?\s*\S+|[\w-]{30,}', '…',line)
+    return line if len(line)<=limit else line[:limit-1].rstrip()+'…'
+
+
+def describe(c,ref,prompt,answer):
+    title=excerpt(re.sub(r'^(?:джарвис[, ]+)?(?:пожалуйста[, ]+)?','',prompt.strip(),flags=re.I),64)
+    brief=excerpt(prompt,85)+' → '+excerpt(answer,140)
+    c.execute("""INSERT INTO topic VALUES(?,?,?) ON CONFLICT(ref) DO UPDATE SET
+      title=CASE WHEN length(topic.title)<12 THEN excluded.title ELSE topic.title END,
+      brief=excluded.brief""",(ref,title,brief))
+
+
+def topics(c,query=''):
+    rows=c.execute("""SELECT s.*,t.title,t.brief FROM sessions s LEFT JOIN topic t ON t.ref=s.ref
+                      ORDER BY touched DESC,s.id DESC LIMIT 200""").fetchall()
+    if not query:return rows[:10]
+    def stems(s):
+        return {word[:5] for word in re.findall(r'[а-яa-z0-9]{3,}',s.casefold().replace('ё','е'))}
+    words=stems(query)
+    return [r for r in rows if words and words<=stems((r['title'] or '')+' '+(r['brief'] or ''))][:10]
+
+
+def listing(rows,cur):
+    if not rows:return 'Подходящего диалога в архиве нет.'
+    return '\n\n'.join(f"№{r['id']} · {r['title'] or 'Без названия'}"+
+        (' · текущий' if cur and r['id']==cur['id'] else '')+
+        f"\n{time.strftime('%d.%m %H:%M UTC',time.gmtime(r['touched']))} · {CHANNELS[r['channel']]}"+
+        ('\n'+r['brief'] if r['brief'] else '') for r in rows)+'\n\nВернуть диалог: /resume номер'
 
 
 def activate(c,ref,channel):
@@ -114,9 +148,15 @@ def route(text,channel,previous=None):
         if q=='/new':
             assign(c,channel,None)
             return 'Новый диалог. Предыдущие доступны через /history. Задачи продолжаются.'
-        if q=='/history':
-            rows=c.execute('SELECT * FROM sessions ORDER BY touched DESC LIMIT 10').fetchall()
-            return '\n'.join(f"№{r['id']} · {time.strftime('%d.%m %H:%M UTC',time.gmtime(r['touched']))} · {CHANNELS[r['channel']]}"+(' · текущий' if cur and r['id']==cur['id'] else '') for r in rows)+'\nВернуть диалог: /resume номер' if rows else 'Сохранённых диалогов пока нет.'
+        if q in ('/history','покажи историю диалогов','покажи мои диалоги'):
+            return listing(topics(c),cur)
+        look=re.fullmatch(r'(?:/history |(?:верни|найди|открой) (?:диалог|разговор|чат) (?:о |об |про )|вернись к разговору (?:о |об |про ))(.+)',q)
+        if look:
+            found=topics(c,look[1])
+            if len(found)==1 and q.startswith(('верни','открой')):
+                assign(c,channel,found[0]['ref'])
+                return f"Вернулся к диалогу №{found[0]['id']}: {found[0]['title']}."
+            return listing(found,cur)
         resume=re.fullmatch(r'/resume(?: (\d{1,9}))?|верни предыдущий (?:диалог|контекст)',q)
         if resume:
             old=c.execute('SELECT * FROM sessions WHERE id=?',(int(resume[1]),)).fetchone() if resume[1] else c.execute('SELECT * FROM sessions WHERE id!=? ORDER BY touched DESC,id DESC LIMIT 1',(cur['id'] if cur else 0,)).fetchone()
@@ -168,6 +208,7 @@ def owner_turn(prompt,channel,run):
         if answer.get('thread'):
             with database() as c:
                 c.execute('BEGIN IMMEDIATE')
+                describe(c,answer['thread'],prompt,answer.get('text',''))
                 now=selected(c,channel)
                 if (now['ref'] if now else None)==ref:
                     assign(c,channel,answer['thread'])

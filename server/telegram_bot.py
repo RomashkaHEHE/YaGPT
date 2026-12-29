@@ -8,6 +8,9 @@ import os
 from pathlib import Path
 import re
 import socket
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import family
 import subprocess
 import time
 import urllib.error
@@ -97,15 +100,27 @@ def handle(msg,state):
         state['owner']=uid
         save(state)
         return 'Я подключён. Пишите или пришлите голосовое до 45 секунд. /new — новый диалог.'
-    if uid!=state['owner']:return
+    if not msg.get('from',{}).get('is_bot'):
+        control=family.private_control(msg,state,tg,lambda note:enqueue(state,note,state['owner']))
+        if control is not None:
+            save(state)
+            return control
+    if uid!=state['owner']:
+        if not family.family(state,uid,tg):return
+        if text in ('/start','/help'):
+            return 'Привет! Сюда можно писать обычным текстом. Это отдельный разговор, его ответы не попадут в общий чат.'
+        entry=state.setdefault('guest_dm',{}).setdefault(str(uid),{})
+        if text=='/new':
+            entry.clear()
+            save(state)
+            return 'Начат новый разговор.'
+        answer=family.chat_guest(state,uid,entry,text,fetch,ROUTER)
+        save(state)
+        return answer
     if text=='/new':
         state.pop('pending',None)
     if text in ('/format','/demo'):
         return DEMO
-    if text=='/groups' or re.search(r'(?i)(в каких (?:группах|чатах)|видишь ли ты .*чат|семейн.*чат.*(?:видишь|отобража))',text):
-        groups=state.get('groups',{})
-        listing=['• '+g['name']+(' — подключена' if g.get('active') else ' — не подключена') for g in groups.values()]
-        return ('Известные группы:\n'+'\n'.join(listing) if listing else 'Пока нет известных групп. Старые добавления Telegram не присылает повторно.')+'\nДля подключения отправьте в группе /bind@'+state.get('username','bot')
     if text.startswith('/start') or text=='/help':
         return ('# Джарвис\n\n/status — Миди и агент · /model — модель · /light — свет\n\n'
                 '/task задание — запустить в фоне · /tasks — список · /result 1 — результат\n\n'
@@ -176,10 +191,22 @@ def membership(event,state):
     if chat.get('type') not in ('group','supergroup'):return
     groups=state.setdefault('groups',{})
     key=str(chat['id'])
-    if event['new_chat_member']['status'] in ('kicked','left'):
-        groups.pop(key,None)
-    elif event.get('from',{}).get('id')==state.get('owner') or key in groups:
-        groups.setdefault(key,{})['name']=chat.get('title','Группа')[:128]
+    if not family.active(event['new_chat_member']):
+        family.deactivate(state,key)
+    else:
+        sponsor=event.get('from',{}).get('id')
+        if key in groups or sponsor==state.get('owner') or family.family(state,sponsor,tg):
+            groups.setdefault(key,{}).update(name=family.clean_title(chat),added_by=sponsor)
+    save(state)
+
+
+def member_event(event,state):
+    key=str(event['chat']['id'])
+    g=state.get('groups',{}).get(key)
+    person=event['new_chat_member']['user']
+    if not g or not g.get('active') or person.get('is_bot'):return
+    if family.active(event['new_chat_member']):family.remember(g,person['id'])
+    else:family.remove_member(state,key,person['id'])
     save(state)
 
 
@@ -188,54 +215,70 @@ def group_reply(msg,state):
     if not uid or not state.get('owner') or msg.get('sender_chat') or msg.get('from',{}).get('is_bot'):return
     owner=uid==state['owner']
     chat=msg['chat']
-    key=str(chat['id'])
+    gid=str(chat['id'])
     text=msg.get('text','').strip()
     username=state.get('username')
     if not username:return
     suffix='@'+username.lower()
     groups=state.setdefault('groups',{})
-    if owner and text.lower()=='/bind'+suffix:
-        groups.setdefault(key,{})
-        groups[key].update(name=chat.get('title','Группа')[:128],active=True)
+    g=groups.get(gid)
+    if msg.get('left_chat_member'):
+        family.remove_member(state,gid,msg['left_chat_member']['id'])
         save(state)
-        return 'Подключено. Вопрос: /ask'+suffix+' и текст. Владелец может разрешить участнику диалог, ответив на его сообщение /allow'+suffix+'. Ответы видны группе.'
-    g=groups.get(key)
+        return
+    if g and g.get('active'):
+        for person in msg.get('new_chat_members',[]):
+            if not person.get('is_bot'):family.remember(g,person['id'])
+        if uid not in g.get('blocked',[]) and not owner:family.remember(g,uid)
+        save(state)
+    replied=bool(state.get('bot_id') and msg.get('reply_to_message',{}).get('from',{}).get('id')==state['bot_id'])
+    addressed=re.match(r'^(?:'+re.escape(suffix)+r'|джарвис|jarvis)(?:[ ,:!]+|$)',text,re.I)
+    directed=bool(replied or addressed)
+    if addressed:text=text[addressed.end():].strip()
+    q=family.norm(text)
+    if text.lower()=='/bind'+suffix or (directed and q in ('работай здесь','работай тут','подключи этот чат','подключись к чату','отвечай здесь','работай в этом чате')):
+        if msg.get('forward_origin') or msg.get('forward_date'):return
+        if not owner and not family.family(state,uid,tg):return
+        answer=family.enable(state,chat,uid,tg,lambda note:enqueue(state,note,state['owner']))
+        save(state)
+        return answer
     if not g or not g.get('active'):return
-    if owner and text.lower()=='/unbind'+suffix:
-        groups.pop(key)
+    if (owner or uid==g.get('sponsor')) and (text.lower()=='/unbind'+suffix or (directed and q=='отключи этот чат')):
+        family.deactivate(state,gid)
         save(state)
         return 'Ответы в группе отключены.'
     if owner and text.lower() in ('/allow'+suffix,'/revoke'+suffix):
-        person=msg.get('reply_to_message',{}).get('from',{})
-        target=person.get('id')
-        if not target or target==uid or person.get('is_bot'):return 'Ответьте командой на сообщение участника.'
-        allowed=set(g.get('members',[]))
-        granting=text.lower().startswith('/allow')
-        if granting:allowed.add(target)
+        target=msg.get('reply_to_message',{}).get('from',{}).get('id')
+        if not target or target==uid:return 'Ответьте на сообщение участника.'
+        blocked=set(g.get('blocked',[]))
+        if text.lower().startswith('/allow'):
+            blocked.discard(target)
+            family.remember(g,target)
         else:
-            allowed.discard(target)
-            g['threads']={k:v for k,v in g.get('threads',{}).items() if not k.startswith(str(target)+':')}
-        g['members']=sorted(allowed)
+            blocked.add(target)
+            family.remove_member(state,gid,target)
+        g['blocked']=sorted(blocked)
         save(state)
-        return 'Участник может задавать вопросы в этой группе.' if granting else 'Доступ участника отозван.'
-    if not owner and uid not in g.get('members',[]):return
+        return 'Права обновлены.'
+    if uid in g.get('blocked',[]):return
+    if text.lower()=='/format'+suffix:return DEMO
     topic=str(msg.get('message_thread_id',0)) if msg.get('is_topic_message') else '0'
     key=f'{uid}:{topic}'
     threads=g.setdefault('threads',{})
-    if text.lower()=='/format'+suffix:return DEMO
     if text.lower()=='/new'+suffix:
         threads.pop(key,None)
         save(state)
-        return 'Новый диалог группы.'
-    for prefix in ('/ask'+suffix,suffix):
-        if text.lower().startswith(prefix+' ') or text.lower().startswith(prefix+','):
-            text=text[len(prefix):].lstrip(', ')
-            break
-    else:
-        if not state.get('bot_id') or msg.get('reply_to_message',{}).get('from',{}).get('id')!=state['bot_id']:return
-    if not text:return
-    if len(text)>4000:return 'Сократите запрос до 4000 символов.'
-    lane=threads.get(key,{})
+        return 'Начат новый разговор.'
+    if text.lower().startswith('/ask'+suffix+' '):text=text[len(suffix)+5:].strip()
+    elif not directed:return
+    if not text:return 'Я здесь. Что нужно?'
+    lane=threads.setdefault(key,{})
+    if not owner:
+        if not g.get('family') and g.get('parent') and not family.family(state,g['sponsor'],tg):
+            return
+        answer=family.chat_guest(state,uid,lane,text,fetch,ROUTER)
+        save(state)
+        return answer
     ref=lane.get('thread') if time.time()-lane.get('last',0)<3600 else None
     reply=turn(text,ref,group=True)
     if reply.get('error'):return 'Ответ группы не получен.'
@@ -250,6 +293,11 @@ def rich(text):
 
 def enqueue(state,reply,chat,topic=None):
     data=state.setdefault('outbox',[])
+    if isinstance(reply,tuple):
+        text,markup=reply
+        data.append(dict(chat=chat,text=text,markup=markup))
+        save(state)
+        return
     while reply:
         cut=len(reply)
         if cut>3600:
@@ -267,6 +315,7 @@ def deliver(state):
         if isinstance(item,str):item=dict(chat=state['owner'],text=item)
         target={'chat_id':item['chat']}
         if item.get('topic'):target['message_thread_id']=item['topic']
+        if item.get('markup'):target['reply_markup']=item['markup']
         part=item['text']
         sent=False
         if rich(part):
@@ -313,7 +362,7 @@ def main():
                 except Exception as e:print('Notification check:',type(e).__name__,flush=True)
                 if state.get('outbox'):continue
             stage='poll'
-            updates=tg('getUpdates',offset=state.get('offset',0),timeout=15 if ready else 1,limit=1,allowed_updates=['message','my_chat_member'])
+            updates=tg('getUpdates',offset=state.get('offset',0),timeout=15 if ready else 1,limit=1,allowed_updates=['message','my_chat_member','chat_member'])
             if not ready:
                 print('Telegram polling ready',flush=True)
                 ready=True
@@ -323,6 +372,9 @@ def main():
                 save(state)
                 if 'my_chat_member' in update:
                     membership(update['my_chat_member'],state)
+                    continue
+                if 'chat_member' in update:
+                    member_event(update['chat_member'],state)
                     continue
                 msg=update.get('message',{})
                 chat=msg.get('chat',{})

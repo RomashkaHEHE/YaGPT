@@ -41,6 +41,18 @@ class Conversation(unittest.TestCase):
         self.assertEqual(c.notifications(1),{})
         self.assertIsNone(c.route('Не делай отчёт о продажах','telegram'))
 
+    def test_topic_and_ambiguity(self):
+        with c.database() as db:
+            c.activate(db,'gpu','telegram')
+            c.describe(db,'gpu','Выбор видеокарты','RTX 4070, пароль=проверка')
+            c.activate(db,'mail','station')
+        self.assertIn('Вернулся',c.route('Вернись к разговору о видеокартах','station'))
+        self.assertNotIn('пароль',c.route('/history','station'))
+        with c.database() as db:
+            c.describe(db,'mail','Купил видеокарту','второй вариант')
+        self.assertIn('/resume',c.route('Верни разговор про видеокарты','telegram'))
+        with c.database() as db:self.assertEqual(c.current(db)['ref'],'gpu')
+
     def test_tokens(self):
         c.usage('station','test',dict(input_tokens=100,cached_input_tokens=80,output_tokens=5))
         self.assertIn('80.0%',c.route('/usage','telegram'))

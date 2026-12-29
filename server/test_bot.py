@@ -63,7 +63,8 @@ class TestBot(unittest.TestCase):
         with patch.object(bot,'turn',return_value={'text':'ответ','thread':'fam'}) as turn:
             self.assertIsNone(bot.group_reply(msg,state))
             bot.group_reply({**msg,'text':'/bind@jarvis'},state)
-            self.assertIsNone(bot.group_reply({**msg,'from':{'id':2}},state))
+            with patch.object(bot.family,'chat_guest',return_value='отдельно'):
+                self.assertEqual(bot.group_reply({**msg,'from':{'id':2}},state),'отдельно')
             self.assertEqual(bot.group_reply(msg,state),'ответ')
             turn.assert_called_once_with('привет',None,group=True)
             self.assertEqual(state['thread'],'private')
@@ -86,12 +87,33 @@ class TestBot(unittest.TestCase):
                 'is_topic_message':True,'message_thread_id':topic,'text':text,
                 'reply_to_message':{'from':{'id':2}}},state)
         send(1,'/bind@jarvis')
-        send(1,'/allow@jarvis')
-        with patch.object(bot,'turn',side_effect=[dict(text='ok',thread=str(i)) for i in range(4)]) as call:
-            for uid,topic in [(1,1),(2,1),(2,2),(2,1)]:send(uid,'/ask@jarvis вопрос',topic)
-            self.assertEqual([v.args[1] for v in call.call_args_list],[None,None,None,'1'])
+        with patch.object(bot,'turn',return_value=dict(text='ok',thread='abc')) as call, patch.object(bot.family,'chat_guest',return_value='ответ') as guest:
+            for uid,topic in [(1,1),(2,1),(2,2),(2,1)]:send(uid,'Джарвис, вопрос',topic)
+            self.assertEqual(call.call_count,1)
+            lanes=[v.args[2] for v in guest.call_args_list]
+            self.assertIs(lanes[0],lanes[2])
+            self.assertIsNot(lanes[0],lanes[1])
             send(1,'/revoke@jarvis')
             self.assertIsNone(send(2,'/ask@jarvis что там?'))
+
+    def test_owner_picker_membership_and_guest_limits(self):
+        state={'owner':1,'username':'jarvis','bot_id':7}
+        self.assertIsNone(bot.family.private_control(message(1,'Не подключай семейный чат'),state,None,None))
+        _,kb=bot.handle(message(1,'Я тебя добавил в семейный чат, работай там'),state)
+        rid=kb['keyboard'][0][0]['request_chat']['request_id']
+        share={**message(1,''),'chat_shared':dict(request_id=rid,chat_id=-8)}
+        with patch.object(bot,'tg',side_effect=[dict(status='member'),dict(status='administrator'),dict(id=-8,type='group',title='Семья')]):
+            self.assertIn('Подключил',bot.handle(share,state))
+        with patch.object(bot,'turn') as turn,patch.object(bot,'tg',return_value={'status':'member'}),patch.object(bot.family,'chat_guest',return_value='ok'):
+            self.assertEqual(bot.handle(message(2,'привет'),state),'ok')
+            self.assertIn('Подключил',bot.family.enable(state,dict(id=-9,type='group'),2,bot.tg,lambda x:None))
+            self.assertIn('владельцу',bot.family.enable(state,dict(id=-10,type='group'),2,bot.tg,lambda x:None))
+            self.assertFalse(state['groups']['-10'].get('active'))
+            turn.assert_not_called()
+        with patch.object(bot,'tg',return_value={'status':'left'}):
+            self.assertIsNone(bot.handle(message(2,'привет'),state))
+        bot.family.remove_member(state,'-8',2)
+        self.assertFalse(state['groups']['-9']['active'])
 
 if __name__=='__main__':
     unittest.main()

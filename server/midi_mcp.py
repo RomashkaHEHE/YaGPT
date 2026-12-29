@@ -5,9 +5,15 @@ import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import conversation
+import personas
 
 SCENES = ("свеча", "ночь", "лава", "выкл")
 TOOLS = [
+    dict(name="agent_save",description="Создать или обновить по прямой просьбе владельца персонального агента. Имя — одно слово. Передавай полное описание и только явно выбранные сайты. Новые права и внешние подключения не выдаются.",
+         inputSchema={"type":"object","properties":{"name":{"type":"string"},"purpose":{"type":"string"},
+             "sites":{"type":"array","items":{"type":"string"}}},"required":["name","purpose"],"additionalProperties":False}),
+    dict(name="agent_list",description="Прочитать профили персональных агентов.",
+         inputSchema={"type":"object","properties":{},"additionalProperties":False}),
     dict(name="task_lookup",description="Проверить задачи владельца. Без номера — последние задачи, с номером — результат конкретной.",
          inputSchema={"type":"object","properties":{"id":{"type":"integer","minimum":1,"maximum":999999999}},"additionalProperties":False}),
     dict(name="midi_status", description="Текущая доступность, яркость дисплея и режим «Не беспокоить» Яндекс Станции Миди.",
@@ -18,6 +24,9 @@ TOOLS = [
 
 
 def invoke(name, args):
+    if name in ("agent_list","agent_save"):
+        text=personas.update(args) if name=="agent_save" else json.dumps(personas.catalog(),ensure_ascii=False)
+        return {"content":[{"type":"text","text":text[:14000]}]}
     if name=="task_lookup":
         n=args.get("id")
         if n is not None and (type(n)!=int or not 1<=n<=999999999):raise ValueError()
@@ -54,7 +63,7 @@ def dispatch(msg):
         try:
             result=invoke(p.get("name"),p.get("arguments",{}))
         except (OSError,ValueError,TypeError,KeyError):
-            result={"isError":True,"content":[{"type":"text","text":"Нет подтверждения от Миди."}]}
+            result={"isError":True,"content":[{"type":"text","text":"Операция не подтверждена. Проверь параметры инструмента."}]}
     else:
         return {**reply,"error":{"code":-32601,"message":"Unknown method"}}
     return {**reply,"result":result}

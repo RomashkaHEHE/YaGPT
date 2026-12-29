@@ -54,11 +54,15 @@ def quick(text,model):
             return {'error':'Нет подтверждения от контроллера Миди.'}
 
 
-def instructions(model,group=False):
-    if group:
-        return ("Ты Джарвис. Владелец обратился к тебе в группе Telegram; ответ виден всей группе. "
-                "Не используй файлы, инструменты или личную историю. Ответь на вопрос по-русски. "
-                "Поддерживаются Rich Markdown и формулы LaTeX между $$ на отдельной строке.")
+def instructions(model,group=False,family=False):
+    if group or family:
+        audience="Это группа Telegram, ответ виден всем её участникам." if group else "Это отдельный личный диалог члена семьи."
+        return (f"Ты Джарвис, помощник YaGPT на модели {model}. {audience} Отвечай естественно и точно по-русски. "
+                "Поддерживаются Rich Markdown и LaTeX. При необходимости используй веб-поиск. "
+                "Для проверки состояния Миди вызови midi_status, для явно запрошенной смены сцены — midi_light. "
+                "Не придумывай результаты действий. Не выдавай сведения из других диалогов. "
+                "Здесь нет доступа к файловой системе, фоновым заданиям и администрированию. "
+                "Задачи изменения инфраструктуры и запуска программ выполняются только в личном чате владельца.")
     return (f"Ты Джарвис, персональный помощник YaGPT для Яндекс Станции Миди. Канал сообщения указан в начале реплики. "
             "У владельца общий диалог Telegram и Станции. Для Станции отвечай коротко без разметки. "
             "Фоновый исполнитель работает отдельно: /task, /tasks и /result обрабатываются сервисом. "
@@ -75,7 +79,7 @@ def instructions(model,group=False):
             "Профили не создают новые интеграции сами по себе. Если нет нужного доступа, явно скажи, чего не хватает. "
             "Владелец может попросить подключить семейный чат обычным текстом. Если группы нет в обновлениях, "
             "Telegram предложит выбрать её. Для групп с privacy mode нужно упоминание бота или ответ на его сообщение. "
-            "У участников семьи отдельные диалоги без инструментов владельца. /groups — список, /format — пример, "
+            "У семьи отдельные диалоги с Codex, веб-поиском и управлением Миди. /groups — список, /format — пример, "
             "«Верни разговор про видеокарты» — поиск по названиям и кратким выдержкам.")
 
 
@@ -101,6 +105,16 @@ def answer(payload):
     model=model_id()
     group=payload.get("group") is True
     channel=payload.get("channel","telegram")
+    family=payload.get("family") is True
+    if group or family:
+        direct=quick(prompt,model)
+        if direct:
+            if direct.get("text","").startswith("Джарвис ·"):
+                direct["text"]='\n'.join(l for l in direct["text"].splitlines() if not l.startswith("Мониторинг:"))
+            return direct
+        return generate(prompt,thread,model,"group" if group else "family")
+    if channel not in sessions.CHANNELS:
+        raise ValueError()
     if not group:
         if prompt.strip().casefold() in ('мои агенты','покажи агентов','/agents'):
             return {"text":'\n'.join('• '+k.capitalize()+' — '+v['purpose'][:130] for k,v in personas.catalog().items()) or 'Пока нет дополнительных агентов.'}
@@ -117,17 +131,16 @@ def answer(payload):
             return result
         shortcut=sessions.route(prompt,channel,thread)
         if shortcut:return {"text":shortcut}
-    route=None if group else quick(prompt,model)
+    route=quick(prompt,model)
     if route:
         return route
-    if group:
-        return generate(prompt,thread,model,"group")
     return sessions.owner_turn(prompt,channel,lambda ref:generate(prompt,ref,model,channel))
 
 
 def generate(prompt,thread,model,channel,directory=None,profile=None):
     group=channel=="group"
-    if not group:
+    shared=group or channel=="family"
+    if not shared:
         source=sessions.CHANNELS.get(channel,"Фоновое задание")
         prompt=f"[Источник: {source}]\n"+prompt
     if not monitored():
@@ -135,15 +148,22 @@ def generate(prompt,thread,model,channel,directory=None,profile=None):
     args=["/usr/local/lib/yagpt/bin/codex","exec"]
     if thread:
         args.append("resume")
-    rules=instructions(model,group)
+    rules=instructions(model,group,shared)
     if profile:
         rules=("Ты персональный помощник владельца по имени "+profile['name']+". "+profile['purpose']+
                " Приоритетные сайты: "+', '.join(profile['sites'])+". Не утверждай, что имеешь интеграцию, если она не подключена.")
     args+=["--json","--skip-git-repo-check","--model",model,
            "-c","developer_instructions="+json.dumps(rules,ensure_ascii=False)]
-    if group:
+    if shared:
         args+=["-c","features.shell_tool=false","-c","features.plugins=false",
-               "--web-search","disabled","-c","features.multi_agent_v2=false"]
+               "--web-search","live","-c","features.multi_agent_v2=false",
+               "-c","features.multi_agent=false","-c","features.apps=false",
+               "-c",'mcp_servers.midi.command="/usr/bin/python3"',
+               "-c",'mcp_servers.midi.args=["-I","-S","/usr/local/lib/yagpt/midi_mcp.py","--family"]',
+               "-c",'mcp_servers.midi.enabled_tools=["midi_status","midi_light"]',
+               "-c",'mcp_servers.midi.tools.midi_status.approval_mode="approve"',
+               "-c",'mcp_servers.midi.tools.midi_light.approval_mode="approve"',
+               "-c",'mcp_servers.midi.tool_timeout_sec=22']
     else:
         if not profile and channel in ('telegram','voice'):
             args+=["-c",'mcp_servers.midi.tools.agent_list.approval_mode="approve"',

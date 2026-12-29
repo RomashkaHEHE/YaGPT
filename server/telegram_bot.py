@@ -86,6 +86,23 @@ def relay(payload):
         return json.loads(s.makefile('rb').readline())
 
 
+def family_answer(state,entry,text,*,group):
+    if not text or len(text)>4000:
+        return 'Пришлите вопрос текстом до 4000 символов.'
+    ref=entry.get('thread') if time.time()-entry.get('last',0)<3600 else None
+    try:
+        reply=turn(text,ref,group=group,family=True)
+    except Exception as exc:
+        print('Family relay:',type(exc).__name__,flush=True)
+        return 'Нет ответа от Джарвиса. Проверьте результат перед повтором.'
+    if reply.get('error'):return reply['error']
+    if reply.get('thread'):
+        entry.clear()
+        entry.update(thread=reply['thread'],last=time.time())
+        save(state)
+    return reply['text']
+
+
 def handle(msg,state):
     chat=msg.get('chat',{})
     uid=msg.get('from',{}).get('id')
@@ -108,15 +125,28 @@ def handle(msg,state):
     if uid!=state['owner']:
         if not family.family(state,uid,tg):return
         if text in ('/start','/help'):
-            return 'Привет! Сюда можно писать обычным текстом. Это отдельный разговор, его ответы не попадут в общий чат.'
+            return 'Я Джарвис. Могу искать в интернете, отвечать на вопросы и управлять подсветкой Миди. Это отдельный разговор. Можно писать или присылать голосовые до 45 секунд.'
         entry=state.setdefault('guest_dm',{}).setdefault(str(uid),{})
         if text=='/new':
             entry.clear()
             save(state)
             return 'Начат новый разговор.'
-        answer=family.chat_guest(state,uid,entry,text,fetch,ROUTER)
+        if 'voice' in msg:
+            entry.pop('pending',None)
+            save(state)
+            try: words=voice_text(msg['voice'])
+            except Exception:return 'Не удалось распознать голосовое.'
+            if not words or len(words)>2800:return 'Не удалось выделить короткую команду.'
+            entry['pending']={'text':words,'expires':time.time()+300}
+            save(state)
+            return 'Распознано: '+words+'\n\n/ok — выполнить, /cancel — отменить.'
+        pending=entry.pop('pending',None)
         save(state)
-        return answer
+        if text=='/cancel':return 'Черновик отменён.'
+        if text=='/ok':
+            if not pending or pending['expires']<time.time():return 'Нет активного черновика.'
+            text=pending['text']
+        return family_answer(state,entry,text,group=False)
     if text=='/new':
         state.pop('pending',None)
     if text in ('/format','/demo'):
@@ -273,6 +303,8 @@ def group_reply(msg,state):
     elif not directed:return
     if not text:return 'Я здесь. Что нужно?'
     lane=threads.setdefault(key,{})
+    if g.get('family'):
+        return family_answer(state,lane,text,group=True)
     if not owner:
         if not g.get('family') and g.get('parent') and not family.family(state,g['sponsor'],tg):
             return

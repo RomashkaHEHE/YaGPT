@@ -8,6 +8,8 @@ import conversation
 import personas
 
 SCENES = ("свеча", "ночь", "лава", "выкл")
+FAMILY_TOOLS = frozenset(("midi_status","midi_light"))
+FAMILY_ONLY = "--family" in sys.argv
 TOOLS = [
     dict(name="agent_save",description="Создать или обновить по прямой просьбе владельца персонального агента. Имя — одно слово. Передавай полное описание и только явно выбранные сайты. Новые права и внешние подключения не выдаются.",
          inputSchema={"type":"object","properties":{"name":{"type":"string"},"purpose":{"type":"string"},
@@ -24,6 +26,8 @@ TOOLS = [
 
 
 def invoke(name, args):
+    if FAMILY_ONLY and name not in FAMILY_TOOLS:
+        raise ValueError("Unavailable in family mode")
     if name in ("agent_list","agent_save"):
         text=personas.update(args) if name=="agent_save" else json.dumps(personas.catalog(),ensure_ascii=False)
         return {"content":[{"type":"text","text":text[:14000]}]}
@@ -58,7 +62,7 @@ def dispatch(msg):
     elif method=="ping":
         result={}
     elif method=="tools/list":
-        result={"tools":TOOLS}
+        result={"tools":[t for t in TOOLS if not FAMILY_ONLY or t["name"] in FAMILY_TOOLS]}
     elif method=="tools/call":
         try:
             result=invoke(p.get("name"),p.get("arguments",{}))

@@ -63,10 +63,10 @@ class TestBot(unittest.TestCase):
         with patch.object(bot,'turn',return_value={'text':'ответ','thread':'fam'}) as turn:
             self.assertIsNone(bot.group_reply(msg,state))
             bot.group_reply({**msg,'text':'/bind@jarvis'},state)
-            with patch.object(bot.family,'chat_guest',return_value='отдельно'):
-                self.assertEqual(bot.group_reply({**msg,'from':{'id':2}},state),'отдельно')
+            self.assertEqual(bot.group_reply({**msg,'from':{'id':2}},state),'ответ')
             self.assertEqual(bot.group_reply(msg,state),'ответ')
-            turn.assert_called_once_with('привет',None,group=True)
+            self.assertEqual([x.args[1] for x in turn.call_args_list],[None,None])
+            self.assertTrue(all(x.kwargs==dict(group=True,family=True) for x in turn.call_args_list))
             self.assertEqual(state['thread'],'private')
             bot.enqueue(state,bot.DEMO,-3,123)
             with patch.object(bot,'tg') as tg:
@@ -87,12 +87,9 @@ class TestBot(unittest.TestCase):
                 'is_topic_message':True,'message_thread_id':topic,'text':text,
                 'reply_to_message':{'from':{'id':2}}},state)
         send(1,'/bind@jarvis')
-        with patch.object(bot,'turn',return_value=dict(text='ok',thread='abc')) as call, patch.object(bot.family,'chat_guest',return_value='ответ') as guest:
+        with patch.object(bot,'turn',side_effect=[dict(text='ok',thread=str(i)) for i in range(4)]) as call:
             for uid,topic in [(1,1),(2,1),(2,2),(2,1)]:send(uid,'Джарвис, вопрос',topic)
-            self.assertEqual(call.call_count,1)
-            lanes=[v.args[2] for v in guest.call_args_list]
-            self.assertIs(lanes[0],lanes[2])
-            self.assertIsNot(lanes[0],lanes[1])
+            self.assertEqual([v.args[1] for v in call.call_args_list],[None,None,None,'1'])
             send(1,'/revoke@jarvis')
             self.assertIsNone(send(2,'/ask@jarvis что там?'))
 
@@ -104,16 +101,31 @@ class TestBot(unittest.TestCase):
         share={**message(1,''),'chat_shared':dict(request_id=rid,chat_id=-8)}
         with patch.object(bot,'tg',side_effect=[dict(status='member'),dict(status='administrator'),dict(id=-8,type='group',title='Семья')]):
             self.assertIn('Подключил',bot.handle(share,state))
-        with patch.object(bot,'turn') as turn,patch.object(bot,'tg',return_value={'status':'member'}),patch.object(bot.family,'chat_guest',return_value='ok'):
+        with patch.object(bot,'turn',return_value=dict(text='ok',thread='fam')) as turn,patch.object(bot,'tg',return_value={'status':'member'}):
             self.assertEqual(bot.handle(message(2,'привет'),state),'ok')
             self.assertIn('Подключил',bot.family.enable(state,dict(id=-9,type='group'),2,bot.tg,lambda x:None))
             self.assertIn('владельцу',bot.family.enable(state,dict(id=-10,type='group'),2,bot.tg,lambda x:None))
             self.assertFalse(state['groups']['-10'].get('active'))
-            turn.assert_not_called()
+            turn.assert_called_once_with('привет',None,group=False,family=True)
+            with patch.object(bot.family,'chat_guest',return_value='гость'):
+                other={**message(3,'Джарвис, что нового?'),'chat':{'id':-9,'type':'group'}}
+                self.assertEqual(bot.group_reply(other,state),'гость')
+            turn.assert_called_once()
         with patch.object(bot,'tg',return_value={'status':'left'}):
             self.assertIsNone(bot.handle(message(2,'привет'),state))
         bot.family.remove_member(state,'-8',2)
         self.assertFalse(state['groups']['-9']['active'])
+
+    def test_family_voice_requires_current_membership(self):
+        state={'owner':1,'groups':{'-9':{'active':True,'family':True}}}
+        with patch.object(bot,'tg',return_value={'status':'member'}) as tg,patch.object(bot,'voice_text',return_value='проверь станцию'),patch.object(bot,'turn',return_value=dict(text='Миди')) as turn:
+            bot.handle({**message(2,''),'voice':{}},state)
+            tg.return_value={'status':'left'}
+            self.assertIsNone(bot.handle(message(2,'/ok'),state))
+            turn.assert_not_called()
+            tg.return_value={'status':'member'}
+            self.assertEqual(bot.handle(message(2,'/ok'),state),'Миди')
+            turn.assert_called_once_with('проверь станцию',None,group=False,family=True)
 
 if __name__=='__main__':
     unittest.main()

@@ -4,9 +4,25 @@ os.environ.setdefault('TELEGRAM_BOT_TOKEN','test')
 import chat_turn as chat
 import telegram_bot as bot
 import midi_home as midi
+import midi_mcp
 
 
 class Routes(unittest.TestCase):
+    @patch.object(midi_mcp,'FAMILY_ONLY',True)
+    def test_shared_tool_boundary(self):
+        tools=midi_mcp.dispatch(dict(id=1,method='tools/list'))['result']['tools']
+        self.assertEqual({t['name'] for t in tools},{'midi_status','midi_light'})
+        for name in ['task_lookup','agent_list','agent_save']:
+            with self.assertRaises(ValueError):midi_mcp.invoke(name,{})
+
+    @patch.object(chat,'model_id',return_value='gpt-test')
+    @patch.object(chat,'generate',return_value={'text':'ответ'})
+    def test_family_never_enters_owner_router(self,generate,model):
+        with patch.object(chat.sessions,'route') as route:
+            chat.answer(dict(text='/task перепиши ядро',family=True))
+            route.assert_not_called()
+            self.assertEqual(generate.call_args.args[-1],'family')
+            self.assertIn('gpt-test',chat.answer(dict(text='какая модель',family=True))['text'])
     def test_identity(self):
         for text in ['щас какая модель у тебя выбрана','luna?','Джарвис, на какой модели работаешь?']:
             self.assertIn('gpt-test',chat.quick(text,'gpt-test')['text'])

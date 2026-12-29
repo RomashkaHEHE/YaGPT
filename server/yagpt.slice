@@ -1,0 +1,9 @@
+[Unit]
+Description=YaGPT concurrent Codex jobs
+
+[Slice]
+MemoryAccounting=yes
+MemoryHigh=1100M
+MemoryMax=1400M
+CPUWeight=80
+TasksMax=192

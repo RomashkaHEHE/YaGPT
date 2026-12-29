@@ -1,0 +1,14 @@
+[Unit]
+Description=YaGPT private chat socket
+
+[Socket]
+ListenStream=/run/yagpt-dialog.sock
+SocketUser=yagpt-telegram
+SocketMode=0600
+Accept=yes
+MaxConnections=2
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
+

@@ -1,0 +1,11 @@
+{
+  "id": "yagpt-recipes",
+  "name": "YaGPT — Рецепты",
+  "description": "Сохраняет ингредиенты по названию блюда и читает их по запросу.",
+  "version": "0.1.0",
+  "kind": "lua",
+  "main": "main.lua",
+  "api": 1,
+  "category": "assistant",
+  "permissions": ["commands", "storage"]
+}

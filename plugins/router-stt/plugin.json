@@ -1,0 +1,17 @@
+{
+  "id": "yagpt-router-stt",
+  "name": "YaGPT · Русская речь (RouterAI)",
+  "version": "0.2.0",
+  "description": "Русская речь: Whisper Turbo по умолчанию, Qwen ASR и Voxtral по ID в профиле.",
+  "api": 1,
+  "min_core": "0.10.10",
+  "kind": "lua",
+  "main": "main.lua",
+  "provides": ["stt"],
+  "category": "assistant",
+  "permissions": ["network"],
+  "network_allow": ["https://routerai.ru"],
+  "settings": [
+    {"key":"api_key","label":"Ключ RouterAI","type":"password","required":true}
+  ]
+}

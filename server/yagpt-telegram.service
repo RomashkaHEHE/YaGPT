@@ -1,0 +1,25 @@
+[Unit]
+Description=YaGPT private Telegram adapter
+Wants=network-online.target
+After=network-online.target yagpt-dialog.socket
+Requires=yagpt-dialog.socket
+
+[Service]
+User=yagpt-telegram
+Group=yagpt-telegram
+WorkingDirectory=/var/lib/yagpt-telegram
+EnvironmentFile=/etc/yagpt/telegram.env
+ExecStart=/usr/bin/python3 -I -S /usr/local/lib/yagpt/telegram_bot.py
+Restart=on-failure
+RestartSec=8
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+ReadWritePaths=/var/lib/yagpt-telegram
+MemoryMax=120M
+TasksMax=12
+
+[Install]
+WantedBy=multi-user.target

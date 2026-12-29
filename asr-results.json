@@ -1,0 +1,148 @@
+[
+  {
+    "model": "openai/whisper-large-v3-turbo",
+    "name": "case1",
+    "text": "Джарвис.  Запомни ингредиенты.  2 картофелины и морковь.",
+    "cost": 0.002090121780006,
+    "seconds": 1.42
+  },
+  {
+    "model": "mistralai/voxtral-mini-transcribe-3-1",
+    "name": "case1",
+    "text": "Джарвис, запомни ингредиенты: две картофелины и морковь.",
+    "cost": 0.03108125973927,
+    "seconds": 1.24
+  },
+  {
+    "model": "cohere/transcribe-2-nano",
+    "name": "case1",
+    "error": "RouterAI: HTTP 400",
+    "seconds": 1.37
+  },
+  {
+    "model": "qwen/qwen3-asr-1.7b",
+    "name": "case1",
+    "text": "Джарвис, запомни ингредиенты: две картофелины и морковь.",
+    "cost": 0.0047074814865,
+    "seconds": 5.09
+  },
+  {
+    "model": "qwen/qwen-audio-3.1-asr-flash",
+    "name": "case1",
+    "text": "Джарвис, запомни ингредиенты: две картофелины и морковь.",
+    "cost": 0.0020343140142,
+    "seconds": 6.66
+  },
+  {
+    "model": "openai/whisper-large-v3-turbo",
+    "name": "case2",
+    "text": "Джарвис.  Прочитай рецепт.",
+    "cost": 0.001181681753382,
+    "seconds": 1.52
+  },
+  {
+    "model": "qwen/qwen-audio-3.1-asr-flash",
+    "name": "case2",
+    "text": "Джарвис, прочитай рецепт.",
+    "cost": 0.00117220818,
+    "seconds": 2.82
+  },
+  {
+    "model": "mistralai/voxtral-mini-transcribe-3-1",
+    "name": "case2",
+    "text": "Джарвис, прочитай рецепт.",
+    "cost": 0.018648755843562,
+    "seconds": 1.46
+  },
+  {
+    "model": "qwen/qwen3-asr-1.7b",
+    "name": "case2",
+    "text": "Джарвис, прочитай рецепт.",
+    "cost": 0.0026614453905,
+    "seconds": 10.92
+  },
+  {
+    "model": "qwen/qwen3-asr-1.7b",
+    "name": "jarvis",
+    "text": "Джарвис, начни рецепт суп.",
+    "cost": 0.002749361004,
+    "seconds": 1.07
+  },
+  {
+    "model": "openai/whisper-large-v3-turbo",
+    "name": "jarvis",
+    "text": "Джарвис.  Начни рецепт супа.",
+    "cost": 0.001220716285776,
+    "seconds": 1.21
+  },
+  {
+    "model": "mistralai/voxtral-mini-transcribe-3-1",
+    "name": "jarvis",
+    "text": "Джарвис. Начни рецепт суп.",
+    "cost": 0.018648755843562,
+    "seconds": 1.08
+  },
+  {
+    "model": "qwen/qwen-audio-3.1-asr-flash",
+    "name": "jarvis",
+    "text": "Джарвис, начни рецепт суп.",
+    "cost": 0.0012382780956,
+    "seconds": 4.25
+  },
+  {
+    "model": "qwen/qwen3-asr-1.7b",
+    "name": "amount",
+    "text": "Джарвис, добавь в рецепт сто пятьдесят граммов лапши и полторы чайные ложки соли.",
+    "cost": 0.0058583767905,
+    "seconds": 1.49
+  },
+  {
+    "model": "openai/whisper-large-v3-turbo",
+    "name": "amount",
+    "text": "Джарвис.  Добавь в рецепт 150 граммов лапши,  И полторы чайные ложки соли.",
+    "cost": 0.002601119294982,
+    "seconds": 1.64
+  },
+  {
+    "model": "mistralai/voxtral-mini-transcribe-3-1",
+    "name": "amount",
+    "text": "Джарвис, добавь в рецепт 150 граммов лапши и полторы чайные ложки соли.",
+    "cost": 0.04351376363497801,
+    "seconds": 0.94
+  },
+  {
+    "model": "qwen/qwen-audio-3.1-asr-flash",
+    "name": "amount",
+    "text": "Джарвис, добавь в рецепт сто пятьдесят граммов лапши и полторы чайные ложки соли.",
+    "cost": 0.0027728051676,
+    "seconds": 7.88
+  },
+  {
+    "model": "openai/whisper-large-v3-turbo",
+    "name": "negation",
+    "text": "Марвин, не отправляй сообщение. Просто прочитай, что написала Алиса в Телеграме.",
+    "cost": 0.001919789275014,
+    "seconds": 1.2
+  },
+  {
+    "model": "qwen/qwen3-asr-1.7b",
+    "name": "negation",
+    "text": "Марвин, не отправляй сообщение. Просто прочитай, что написала Алиса в телеграме.",
+    "cost": 0.004323849718499999,
+    "seconds": 1.72
+  },
+  {
+    "model": "mistralai/voxtral-mini-transcribe-3-1",
+    "name": "negation",
+    "text": "Марвин, не отправляй сообщения. Просто прочитай, что написала Алиса в Телеграме.",
+    "cost": 0.03108125973927,
+    "seconds": 1.3
+  },
+  {
+    "model": "qwen/qwen-audio-3.1-asr-flash",
+    "name": "negation",
+    "text": "Марвин, не отправляй сообщение, просто прочитай, что написала Алиса в Телеграме.",
+    "cost": 0.0022890028824,
+    "seconds": 5.92
+  }
+]

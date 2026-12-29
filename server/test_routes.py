@@ -11,13 +11,14 @@ class Routes(unittest.TestCase):
     @patch.object(midi_mcp,'FAMILY_ONLY',True)
     def test_shared_tool_boundary(self):
         tools=midi_mcp.dispatch(dict(id=1,method='tools/list'))['result']['tools']
-        self.assertEqual({t['name'] for t in tools},{'midi_status','midi_light'})
+        self.assertEqual({t['name'] for t in tools},{'midi_status','midi_light','site_publish'})
         for name in ['task_lookup','agent_list','agent_save']:
             with self.assertRaises(ValueError):midi_mcp.invoke(name,{})
 
     @patch.object(chat,'model_id',return_value='gpt-test')
     @patch.object(chat,'generate',return_value={'text':'ответ'})
-    def test_family_never_enters_owner_router(self,generate,model):
+    @patch.object(chat,'workspace',return_value='/tmp')
+    def test_family_never_enters_owner_router(self,workspace,generate,model):
         with patch.object(chat.sessions,'route') as route:
             chat.answer(dict(text='/task перепиши ядро',family=True))
             route.assert_not_called()

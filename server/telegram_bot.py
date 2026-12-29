@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -86,19 +87,69 @@ def relay(payload):
         return json.loads(s.makefile('rb').readline())
 
 
-def family_answer(state,entry,text,*,group):
+def owner_decision(state,update):
+    """Approve a single, time-limited proposal from the owner's own private chat."""
+    owner=state.get('owner')
+    chat=update.get('message',{}).get('chat',{})
+    if not owner or update.get('from',{}).get('id')!=owner or chat.get('id')!=owner or chat.get('type')!='private':
+        return 'Решение доступно только владельцу.'
+    m=re.fullmatch(r'(accept|decline):([0-9a-f]{24})',update.get('data',''))
+    if not m:return 'Неизвестный запрос.'
+    proposal=state.setdefault('proposals',{}).pop(m[2],None)
+    save(state)
+    if not proposal or proposal['expires']<time.time():
+        return 'Запрос уже закрыт или истёк.'
+    if m[1]=='decline':return 'Отклонено.'
+    # Never relay a guest request as an administrative command. Delegate a staged change.
+    prompt=('/task Подготовь изменения в отдельной рабочей папке, запусти тесты и составь план отката. '
+            'Не трогай рабочую систему, её ключи и данные. Одобренная заявка: '+proposal['text'])
+    result=turn(prompt,None)
+    enqueue(state,result.get('text') or result['error'],owner)
+    return 'Решение принято.'
+
+
+def propose(state,uid,text):
+    now=time.time()
+    proposals=state['proposals']={k:p for k,p in state.get('proposals',{}).items() if p['expires']>now}
+    if any(p['uid']==uid for p in proposals.values()):return 'Ваша заявка уже у владельца.'
+    if len(proposals)>=10 or len(text)>1200:return 'Слишком много заявок или слишком длинное описание.'
+    key=secrets.token_hex(12)
+    proposals[key]=dict(uid=uid,text=text,expires=now+3600)
+    kb={'inline_keyboard':[[{'text':'Подготовить изменения','callback_data':'accept:'+key},
+                            {'text':'Отклонить','callback_data':'decline:'+key}]]}
+    msg=f'Заявка на изменение системы от участника {uid}. Срок — час.\n\n{text}\n\nОдобрение запускает подготовку и тесты, без замены работающей системы.'
+    enqueue(state,(msg,kb),state['owner'])
+    return 'Поставил владельцу запрос на подготовку изменений. До его решения ничего не запускаю.'
+
+
+def family_answer(state,entry,text,*,group,uid,guest=False):
     if not text or len(text)>4000:
         return 'Пришлите вопрос текстом до 4000 символов.'
+    if guest:
+        day=int(time.time()//86400)
+        if state.get('guest_usage',{}).get('day')!=day:
+            state['guest_usage']=dict(day=day,total=0,users={})
+        usage=state['guest_usage']
+        count=usage['users'].get(str(uid),0)
+        if count>=40 or usage['total']>=180:return 'Достигнут дневной лимит гостевых диалогов.'
+        usage['users'][str(uid)]=count+1
+        usage['total']+=1
+    elif uid!=state['owner'] and re.search(
+            r'(?is)(перепиш|замен|переустанов|снеси|удал[ия]|пересобер|обнови).{0,80}(ядр|инфраструктур|модул[ияе]|операционн|весь сервер|систему|самого себя|прошивк|джарвиса)|переустанови сервер',
+            text):
+        return propose(state,uid,text)
+    workspace=entry.setdefault('space',secrets.token_hex(16))
+    save(state)
     ref=entry.get('thread') if time.time()-entry.get('last',0)<3600 else None
     try:
-        reply=turn(text,ref,group=group,family=True)
+        reply=turn(text,ref,group=group,family=not guest,guest=guest,space=workspace)
     except Exception as exc:
         print('Family relay:',type(exc).__name__,flush=True)
         return 'Нет ответа от Джарвиса. Проверьте результат перед повтором.'
     if reply.get('error'):return reply['error']
     if reply.get('thread'):
         entry.clear()
-        entry.update(thread=reply['thread'],last=time.time())
+        entry.update(thread=reply['thread'],last=time.time(),space=workspace)
         save(state)
     return reply['text']
 
@@ -125,10 +176,11 @@ def handle(msg,state):
     if uid!=state['owner']:
         if not family.family(state,uid,tg):return
         if text in ('/start','/help'):
-            return 'Я Джарвис. Могу искать в интернете, отвечать на вопросы и управлять подсветкой Миди. Это отдельный разговор. Можно писать или присылать голосовые до 45 секунд.'
+            return 'Я Джарвис. Могу искать в интернете, управлять светом Миди и работать с файлами и программами в вашей папке на сервере. Можно писать или присылать голосовые до 45 секунд.'
         entry=state.setdefault('guest_dm',{}).setdefault(str(uid),{})
         if text=='/new':
-            entry.clear()
+            entry.pop('thread',None)
+            entry.pop('pending',None)
             save(state)
             return 'Начат новый разговор.'
         if 'voice' in msg:
@@ -146,7 +198,7 @@ def handle(msg,state):
         if text=='/ok':
             if not pending or pending['expires']<time.time():return 'Нет активного черновика.'
             text=pending['text']
-        return family_answer(state,entry,text,group=False)
+        return family_answer(state,entry,text,group=False,uid=uid)
     if text=='/new':
         state.pop('pending',None)
     if text in ('/format','/demo'):
@@ -296,7 +348,7 @@ def group_reply(msg,state):
     key=f'{uid}:{topic}'
     threads=g.setdefault('threads',{})
     if text.lower()=='/new'+suffix:
-        threads.pop(key,None)
+        threads.get(key,{}).pop('thread',None)
         save(state)
         return 'Начат новый разговор.'
     if text.lower().startswith('/ask'+suffix+' '):text=text[len(suffix)+5:].strip()
@@ -304,19 +356,9 @@ def group_reply(msg,state):
     if not text:return 'Я здесь. Что нужно?'
     lane=threads.setdefault(key,{})
     if g.get('family'):
-        return family_answer(state,lane,text,group=True)
-    if not owner:
-        if not g.get('family') and g.get('parent') and not family.family(state,g['sponsor'],tg):
-            return
-        answer=family.chat_guest(state,uid,lane,text,fetch,ROUTER)
-        save(state)
-        return answer
-    ref=lane.get('thread') if time.time()-lane.get('last',0)<3600 else None
-    reply=turn(text,ref,group=True)
-    if reply.get('error'):return 'Ответ группы не получен.'
-    threads[key]=dict(thread=reply['thread'],last=time.time())
-    save(state)
-    return reply['text']
+        return family_answer(state,lane,text,group=True,uid=uid)
+    if not owner and g.get('parent') and not family.family(state,g['sponsor'],tg):return
+    return family_answer(state,lane,text,group=True,uid=uid,guest=not owner)
 
 
 def rich(text):
@@ -350,7 +392,10 @@ def deliver(state):
         if item.get('markup'):target['reply_markup']=item['markup']
         part=item['text']
         sent=False
-        if rich(part):
+        if item.get('markup',{}).get('inline_keyboard'):
+            tg('sendMessage',**target,text=part,link_preview_options={'is_disabled':True})
+            sent=True
+        elif rich(part):
             try:
                 tg('sendRichMessage',**target,rich_message={'markdown':part})
                 sent=True
@@ -394,7 +439,7 @@ def main():
                 except Exception as e:print('Notification check:',type(e).__name__,flush=True)
                 if state.get('outbox'):continue
             stage='poll'
-            updates=tg('getUpdates',offset=state.get('offset',0),timeout=15 if ready else 1,limit=1,allowed_updates=['message','my_chat_member','chat_member'])
+            updates=tg('getUpdates',offset=state.get('offset',0),timeout=15 if ready else 1,limit=1,allowed_updates=['message','my_chat_member','chat_member','callback_query'])
             if not ready:
                 print('Telegram polling ready',flush=True)
                 ready=True
@@ -402,6 +447,11 @@ def main():
                 stage='handle'
                 state['offset']=update['update_id']+1
                 save(state)
+                if 'callback_query' in update:
+                    query=update['callback_query']
+                    result=owner_decision(state,query)
+                    tg('answerCallbackQuery',callback_query_id=query['id'],text=result[:190])
+                    continue
                 if 'my_chat_member' in update:
                     membership(update['my_chat_member'],state)
                     continue

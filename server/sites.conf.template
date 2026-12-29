@@ -1,0 +1,16 @@
+server {
+    listen 80;
+    server_name "~^(?<yagpt_site>[a-f0-9]{20})\.__DOMAIN__$";
+    root /var/www/yagpt-sites/$yagpt_site/live;
+    index index.html;
+    autoindex off;
+    access_log off;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Robots-Tag noindex always;
+    add_header Referrer-Policy no-referrer always;
+    location ~ (^|/)\. { return 404; }
+    location / {
+        limit_except GET { deny all; }
+        try_files $uri $uri/ =404;
+    }
+}

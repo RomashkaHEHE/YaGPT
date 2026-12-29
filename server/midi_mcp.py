@@ -6,11 +6,14 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import conversation
 import personas
+import static_site
 
 SCENES = ("свеча", "ночь", "лава", "выкл")
-FAMILY_TOOLS = frozenset(("midi_status","midi_light"))
+FAMILY_TOOLS = frozenset(("midi_status","midi_light","site_publish"))
 FAMILY_ONLY = "--family" in sys.argv
 TOOLS = [
+    dict(name="site_publish",description="По прямой просьбе опубликовать статический сайт из public/ текущего семейного проекта. Нужен public/index.html. Заменяет прежнюю версию. Не загружай личные данные или секреты.",
+         inputSchema={"type":"object","properties":{},"additionalProperties":False}),
     dict(name="agent_save",description="Создать или обновить по прямой просьбе владельца персонального агента. Имя — одно слово. Передавай полное описание и только явно выбранные сайты. Новые права и внешние подключения не выдаются.",
          inputSchema={"type":"object","properties":{"name":{"type":"string"},"purpose":{"type":"string"},
              "sites":{"type":"array","items":{"type":"string"}}},"required":["name","purpose"],"additionalProperties":False}),
@@ -28,6 +31,9 @@ TOOLS = [
 def invoke(name, args):
     if FAMILY_ONLY and name not in FAMILY_TOOLS:
         raise ValueError("Unavailable in family mode")
+    if name=="site_publish":
+        if not FAMILY_ONLY or len(sys.argv)!=3 or args:raise ValueError()
+        return {"content":[{"type":"text","text":static_site.publish(sys.argv[2])}]}
     if name in ("agent_list","agent_save"):
         text=personas.update(args) if name=="agent_save" else json.dumps(personas.catalog(),ensure_ascii=False)
         return {"content":[{"type":"text","text":text[:14000]}]}
@@ -62,7 +68,7 @@ def dispatch(msg):
     elif method=="ping":
         result={}
     elif method=="tools/list":
-        result={"tools":[t for t in TOOLS if not FAMILY_ONLY or t["name"] in FAMILY_TOOLS]}
+        result={"tools":[t for t in TOOLS if (t["name"] in FAMILY_TOOLS if FAMILY_ONLY else t["name"]!="site_publish")]}
     elif method=="tools/call":
         try:
             result=invoke(p.get("name"),p.get("arguments",{}))

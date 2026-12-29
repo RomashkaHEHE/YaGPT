@@ -1,11 +1,9 @@
 """Telegram access decisions. Only trusted update metadata establishes membership."""
-import json
 import re
 import secrets
 import time
 
 MAX_DELEGATED = 1
-GUEST_MODEL = "qwen/qwen3.7-flash"
 
 
 def active(info):
@@ -138,30 +136,3 @@ def private_control(msg,state,tg,notify):
         if member(tg,chat_id,state['bot_id']) and member(tg,chat_id,uid):
             return enable(state,dict(id=int(chat_id),type='group',title=named[0]['name']),uid,tg,notify)
     return ('Выберите группу, в которую меня уже добавили. Telegram не показывает мне полный список старых чатов.',pick(state,uid))
-
-
-def chat_guest(state,uid,entry,text,fetch,key):
-    if not text or len(text)>3500:return 'Пришлите вопрос текстом до 3500 знаков.'
-    if not key:return 'Сейчас семейный режим недоступен.'
-    now=time.time()
-    usage=state.setdefault('guest_usage',{})
-    if usage.get('day')!=int(now//86400):
-        usage.clear()
-        usage.update(day=int(now//86400),total=0,users={})
-    count=usage['users'].get(str(uid),0)
-    if count>=40 or usage['total']>=180:return 'Достигнут дневной лимит семейного общения.'
-    usage['total']+=1
-    usage['users'][str(uid)]=count+1
-    history=entry.get('messages',[]) if now-entry.get('last',0)<3600 else []
-    question=dict(role='user',content=text)
-    payload=dict(model=GUEST_MODEL,max_tokens=900,reasoning={'enabled':False},messages=[
-        dict(role='system',content='Ты Джарвис. Отвечай естественно и точно по-русски. Ты в семейном режиме без инструментов и личной истории владельца. Не обещай действий вне этой беседы.'),
-        *history,question])
-    try:
-        raw=fetch('https://routerai.ru/api/v1/chat/completions',payload,headers={'Authorization':'Bearer '+key},timeout=22)
-        answer=json.loads(raw)['choices'][0]['message']['content'].strip()
-        if not answer:raise ValueError()
-    except Exception:
-        return 'Не удалось получить ответ. Попробуйте позже.'
-    entry.update(last=now,messages=[*history,question,dict(role='assistant',content=answer)][-8:])
-    return answer

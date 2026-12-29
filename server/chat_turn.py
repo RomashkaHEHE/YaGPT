@@ -11,6 +11,17 @@ import personas
 SLC_SOCKET = "/var/lib/yagpt/.local/share/slc/control.sock"
 HOME_SOCKET = "/run/yagpt-home.sock"
 CONFIG = Path("/var/lib/yagpt/.codex/config.toml")
+FAMILY_ROOT = Path("/var/lib/yagpt/work/family")
+
+
+def workspace(space):
+    if not isinstance(space,str) or not re.fullmatch('[a-f0-9]{32}',space):
+        raise ValueError('Missing trusted workspace ID')
+    root=FAMILY_ROOT/space
+    root.mkdir(mode=0o700,exist_ok=True)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError('Invalid workspace')
+    return root
 
 
 def model_id():
@@ -61,8 +72,10 @@ def instructions(model,group=False,family=False):
                 "Поддерживаются Rich Markdown и LaTeX. При необходимости используй веб-поиск. "
                 "Для проверки состояния Миди вызови midi_status, для явно запрошенной смены сцены — midi_light. "
                 "Не придумывай результаты действий. Не выдавай сведения из других диалогов. "
-                "Здесь нет доступа к файловой системе, фоновым заданиям и администрированию. "
-                "Задачи изменения инфраструктуры и запуска программ выполняются только в личном чате владельца.")
+                "У тебя есть терминал сервера и собственный каталог этой беседы. Создавай файлы, запускай программы и тесты. "
+                "Для публикации статического сайта по просьбе пользователя создай готовые файлы в public/ и вызови site_publish. "
+                "Не публикуй без явной просьбы. Не меняй другие проекты, настройки хоста и ядро ассистента. "
+                "Заявки на смену ядра требуют решения владельца в личке.")
     return (f"Ты Джарвис, персональный помощник YaGPT для Яндекс Станции Миди. Канал сообщения указан в начале реплики. "
             "У владельца общий диалог Telegram и Станции. Для Станции отвечай коротко без разметки. "
             "Фоновый исполнитель работает отдельно: /task, /tasks и /result обрабатываются сервисом. "
@@ -79,7 +92,7 @@ def instructions(model,group=False,family=False):
             "Профили не создают новые интеграции сами по себе. Если нет нужного доступа, явно скажи, чего не хватает. "
             "Владелец может попросить подключить семейный чат обычным текстом. Если группы нет в обновлениях, "
             "Telegram предложит выбрать её. Для групп с privacy mode нужно упоминание бота или ответ на его сообщение. "
-            "У семьи отдельные диалоги с Codex, веб-поиском и управлением Миди. /groups — список, /format — пример, "
+            "У семьи отдельные диалоги с Codex, терминалом, веб-поиском и управлением Миди. /groups — список, /format — пример, "
             "«Верни разговор про видеокарты» — поиск по названиям и кратким выдержкам.")
 
 
@@ -106,13 +119,16 @@ def answer(payload):
     group=payload.get("group") is True
     channel=payload.get("channel","telegram")
     family=payload.get("family") is True
+    if payload.get("guest") is True:
+        if family or not group:raise ValueError()
+        return generate(prompt,thread,model,"guest")
     if group or family:
         direct=quick(prompt,model)
         if direct:
             if direct.get("text","").startswith("Джарвис ·"):
                 direct["text"]='\n'.join(l for l in direct["text"].splitlines() if not l.startswith("Мониторинг:"))
             return direct
-        return generate(prompt,thread,model,"group" if group else "family")
+        return generate(prompt,thread,model,"group" if group else "family",directory=workspace(payload.get("space")))
     if channel not in sessions.CHANNELS:
         raise ValueError()
     if not group:
@@ -139,7 +155,8 @@ def answer(payload):
 
 def generate(prompt,thread,model,channel,directory=None,profile=None):
     group=channel=="group"
-    shared=group or channel=="family"
+    guest=channel=="guest"
+    shared=group or channel=="family" or guest
     if not shared:
         source=sessions.CHANNELS.get(channel,"Фоновое задание")
         prompt=f"[Источник: {source}]\n"+prompt
@@ -149,18 +166,25 @@ def generate(prompt,thread,model,channel,directory=None,profile=None):
     if thread:
         args.append("resume")
     rules=instructions(model,group,shared)
+    if guest:
+        rules=f"Ты Джарвис, модель {model}. Ты отвечаешь в гостевой группе. Доступен веб-поиск, но нет терминала, данных семьи и управления устройствами. Отвечай по-русски."
     if profile:
         rules=("Ты персональный помощник владельца по имени "+profile['name']+". "+profile['purpose']+
                " Приоритетные сайты: "+', '.join(profile['sites'])+". Не утверждай, что имеешь интеграцию, если она не подключена.")
     args+=["--json","--skip-git-repo-check","--model",model,
            "-c","developer_instructions="+json.dumps(rules,ensure_ascii=False)]
-    if shared:
+    if guest:
         args+=["-c","features.shell_tool=false","-c","features.plugins=false",
+               "--web-search","live","-c","features.multi_agent_v2=false",
+               "-c","features.multi_agent=false","-c","features.apps=false","-c",'sandbox_mode="read-only"']
+    elif shared:
+        args+=["-c","features.shell_tool=true","-c","features.plugins=false",
                "--web-search","live","-c","features.multi_agent_v2=false",
                "-c","features.multi_agent=false","-c","features.apps=false",
                "-c",'mcp_servers.midi.command="/usr/bin/python3"',
-               "-c",'mcp_servers.midi.args=["-I","-S","/usr/local/lib/yagpt/midi_mcp.py","--family"]',
-               "-c",'mcp_servers.midi.enabled_tools=["midi_status","midi_light"]',
+               "-c",'mcp_servers.midi.args=["-I","-S","/usr/local/lib/yagpt/midi_mcp.py","--family","'+directory.name+'"]',
+               "-c",'mcp_servers.midi.enabled_tools=["midi_status","midi_light","site_publish"]',
+               "-c",'mcp_servers.midi.tools.site_publish.approval_mode="approve"',
                "-c",'mcp_servers.midi.tools.midi_status.approval_mode="approve"',
                "-c",'mcp_servers.midi.tools.midi_light.approval_mode="approve"',
                "-c",'mcp_servers.midi.tool_timeout_sec=22']

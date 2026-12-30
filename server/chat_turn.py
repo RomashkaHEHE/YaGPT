@@ -13,6 +13,32 @@ SLC_SOCKET = "/var/lib/yagpt/.local/share/slc/control.sock"
 HOME_SOCKET = "/run/yagpt-home.sock"
 CONFIG = Path("/var/lib/yagpt/.codex/config.toml")
 FAMILY_ROOT = Path("/var/lib/yagpt/work/family")
+WORKSHOP = Path("/var/lib/yagpt/work/dialog/workshop")
+
+
+def workshop_args(channel):
+    """Keep the CLI base path stable across starts and resumes. Do not mount it for guests."""
+    if channel not in ("telegram","voice","worker") or not WORKSHOP.is_dir():
+        return [],""
+    args=[]
+    if channel=="worker":
+        args+=["--add-dir",str(WORKSHOP)]
+    for key,folder in (("YAGPT_WORKSHOP",""),("PIP_CACHE_DIR","cache/pip"),
+                       ("GOCACHE","cache/go-build"),("GOPATH","cache/gopath"),
+                       ("XDG_CACHE_HOME","cache"),("npm_config_cache","cache/npm")):
+        args+=["-c",f'shell_environment_policy.set.{key}="{WORKSHOP/folder}"']
+    guidance=(
+        f" Постоянная мастерская: {WORKSHOP} (YAGPT_WORKSHOP), общая для личных и фоновых задач владельца. "
+        "MCP не исчерпывает твои возможности. Выбирай способ решения сам. Для нетривиальной задачи проверь "
+        "tools/ на подходящую утилиту. Если её нет, используй терминал, документацию и поиск, пиши и запускай код, "
+        "устанавливай нужные пакеты из проверенных источников в виртуальное окружение и проверь результат на примере. "
+        "В мастерской есть .venv/bin/python с pip. Разовые результаты клади в artifacts/, проекты в projects/. "
+        "Повторяемые решения сохраняй в tools/<имя>/ с README.md (назначение, запуск, проверка) и тестом. "
+        "Не оставляй в них личные данные и секреты. YaGPT/ — рабочая копия исходников, не работающая служба. "
+        "Различай написанный код, проверенный результат и развёрнутую версию. Не заставляй пользователя "
+        "делать доступные тебе шаги; если один подход не сработал, проверь альтернативу."
+    )
+    return args,guidance
 
 
 def workspace(space):
@@ -73,7 +99,9 @@ def instructions(model,group=False,family=False):
                 "Поддерживаются Rich Markdown и LaTeX. При необходимости используй веб-поиск. "
                 "Для проверки состояния Миди вызови midi_status, для явно запрошенной смены сцены — midi_light. "
                 "Не придумывай результаты действий. Не выдавай сведения из других диалогов. "
-                "У тебя есть терминал сервера и собственный каталог этой беседы. Создавай файлы, запускай программы и тесты. "
+            "У тебя есть терминал сервера и собственный каталог этой беседы. Создавай файлы, запускай программы и тесты. "
+            "Для повторяемых задач найди или создай в этой папке tools/<имя>/ с инструкцией. "
+            "Если нужен пакет, используй python3 -m venv .venv и ставь зависимости локально. "
                 "Для публикации статического сайта по просьбе пользователя создай готовые файлы в public/ и вызови site_publish. "
                 "Не публикуй без явной просьбы. Не меняй другие проекты, настройки хоста и ядро ассистента. "
                 "Заявки на смену ядра требуют решения владельца в личке.")
@@ -177,6 +205,9 @@ def generate(prompt,thread,model,channel,directory=None,profile=None):
     if profile:
         rules=("Ты персональный помощник владельца по имени "+profile['name']+". "+profile['purpose']+
                " Приоритетные сайты: "+', '.join(profile['sites'])+". Не утверждай, что имеешь интеграцию, если она не подключена.")
+    extra,guidance=workshop_args(channel)
+    args+=extra
+    rules+=guidance
     args+=["--json","--skip-git-repo-check","--model",model,
            "-c","developer_instructions="+json.dumps(rules,ensure_ascii=False)]
     if guest:

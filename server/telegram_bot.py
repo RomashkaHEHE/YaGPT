@@ -228,6 +228,10 @@ def handle(msg,state):
     if text=='/ok':
         if not pending or pending['expires']<time.time():return 'Нет активного черновика.'
         text=pending['text']
+        if family.status_question(text):
+            response=family.group_status(state,tg,text)
+            save(state)
+            return response
     if not text:return 'Поддерживаются текст и голосовые.'
     try:
         answer=turn(text,state.get('thread'),channel='voice') if pending and msg.get('text','').strip()=='/ok' else turn(text,state.get('thread'))

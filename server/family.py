@@ -62,6 +62,46 @@ def clean_title(chat):
     return re.sub(r'[\r\n\x00-\x1f]',' ',chat.get('title') or 'Группа')[:90]
 
 
+def status_question(text):
+    q=norm(text)
+    if text.strip()=='/groups':return True
+    if not re.search(r'\b(групп\w*|чат\w*|семь[яею])\b',q):return False
+    if re.search(r'\b(напиши|перешли|удали|отправь|пригласи|создай|работай|отвечай|подключи|зарегистрируй)\b',q):
+        return False
+    return bool(re.search(
+        r'\b(подключен\w*|подключил\w*|видишь|виден|видно|состоишь|добавлен\w*|отобража\w*|зарегистрирован\w*|присоединился|присутствуешь)\b'
+        r'|в каких (?:группах|чатах)|список (?:чатов|групп)|(?:какие|покажи|проверь|статус) .*(?:чат|групп)'
+        r'|ты (?:уже )?(?:есть )?в (?:наш\w+ )?(?:семейн\w+ )?(?:чате|группе)',q))
+
+
+def group_status(state,tg,text):
+    q=norm(text)
+    family_only='семейн' in q or 'семь' in q
+    lines=[]
+    verified=0
+    for k,g in list(state.get('groups',{}).items()):
+        if family_only and not (g.get('family') or 'сем' in norm(g['name'])):continue
+        try:
+            record=tg('getChatMember',chat_id=int(k),user_id=state['bot_id'])
+        except Exception:
+            label='в YaGPT подключён' if g.get('active') else 'есть в списке YaGPT'
+            lines.append(f"«{g['name']}»: {label}, Telegram сейчас не подтвердил членство.")
+            continue
+        if not active(record):
+            lines.append(f"«{g['name']}»: Telegram подтвердил, что я больше не участник.")
+            deactivate(state,k)
+        elif not g.get('active'):
+            lines.append(f"«{g['name']}»: я в группе, но ответы ещё не включены.")
+        else:
+            verified+=1
+            lines.append(f"«{g['name']}»: я в группе, ответы включены.")
+        if text.strip()=='/groups':lines[-1]+=' ID: '+k
+    if verified:
+        return ('Да. ' if family_only else '')+'\n'.join(lines)
+    missing='В YaGPT пока нет привязки семейного чата.' if family_only else 'В YaGPT пока нет привязанных групп.'
+    return (('\n'.join(lines) or missing)+'\nВыберите группу ниже, чтобы подключить её как семейную. Участники получат доступ к семейному Джарвису.',pick(state,state['owner']))
+
+
 def pick(state,uid):
     rid=secrets.randbelow(2**30)+1
     state.setdefault('requests',{})[str(uid)]={'id':rid,'until':time.time()+600}
@@ -114,9 +154,7 @@ def private_control(msg,state,tg,notify):
             if not g.get('requested') or not family(state,g.get('sponsor'),tg):return 'Нет действующего запроса.'
             g.update(active=True,family=False,requested=False)
             return 'Разрешил общение в дополнительной группе.'
-        if text=='/groups' or re.search(r'в каких (?:группах|чатах)|видишь ли ты .*чат|семейн.*чат.*(?:видишь|отобража)|список (?:чатов|групп)',q):
-            items=['• '+g['name']+' ('+k+') — '+('семья' if g.get('family') else 'подключена' if g.get('active') else 'ожидает') for k,g in groups.items()]
-            return ('\n'.join(items) or 'Пока нет известных групп.')+'\nНапишите «Я добавил тебя в семейный чат, работай там».'
+        if status_question(text):return group_status(state,tg,text)
     shared=msg.get('chat_shared')
     if shared:
         req=state.get('requests',{}).pop(str(uid),{})

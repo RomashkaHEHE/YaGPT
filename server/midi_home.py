@@ -1,9 +1,11 @@
 """Read-only status and fixed light scenes of the paired YNDX-00054."""
 import json
+import hashlib
 import os
 import re
 import sys
 import urllib.request
+import urllib.error
 
 SCENES = {"свеча":"candle", "ночь":"night", "лава":"lava_lamp", "выкл":"inactive"}
 KIND = "devices.capabilities.color_setting"
@@ -25,7 +27,21 @@ def call(path, body=None):
 def station(action):
     did=os.environ['MIDI_ID']
     if not re.fullmatch('[a-zA-Z0-9_-]{1,100}',did):raise ValueError()
-    device=call('devices/'+did)
+    try:
+        device=call('devices/'+did)
+    except urllib.error.HTTPError as error:
+        fingerprint=os.environ.get('MIDI_FINGERPRINT')
+        if error.code!=404 or not fingerprint:raise
+        matches=[]
+        for item in call('user/info').get('devices',[]):
+            info=item.get('quasar_info') or {}
+            hardware=info.get('device_id')
+            if (item.get('device_info') or {}).get('model')!='YNDX-00054' or not hardware:continue
+            if info.get('platform')=='cucumber' and hashlib.sha256(hardware.encode()).hexdigest()==fingerprint:
+                matches.append(item['id'])
+        if len(matches)!=1 or not re.fullmatch('[a-zA-Z0-9_-]{1,100}',matches[0]):raise ValueError()
+        did=matches[0]
+        device=call('devices/'+did)
     if device.get('id')!=did:raise ValueError()
     caps=device.get('capabilities') or []
     if action=='status':

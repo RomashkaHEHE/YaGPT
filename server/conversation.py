@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import sqlite3
 import time
+from dialog_control import new_dialog
 
 DB=Path('/var/lib/yagpt/conversations/index.sqlite')
 TTL=3600
@@ -145,7 +146,7 @@ def route(text,channel,previous=None):
             activate(c,dest['ref'],channel)
             return f"Диалог №{dest['id']} общий для личного Telegram и Станции до часа тишины. /separate — отделить этот канал."
         if q in ('/usage','расход токенов'):return cache_info(c)
-        if q=='/new':
+        if q=='/new' or new_dialog(text):
             assign(c,channel,None)
             return 'Новый диалог. Предыдущие доступны через /history. Задачи продолжаются.'
         if q in ('/history','покажи историю диалогов','покажи мои диалоги'):

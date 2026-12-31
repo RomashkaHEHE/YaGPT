@@ -59,6 +59,7 @@ def recent(limit=6):
         if t<time.time()-86400:continue
         label=dt.datetime.fromtimestamp(t,TZ).strftime('%d.%m %H:%M:%S')
         row=label+' · '+STAGES.get(event.get('stage'),'нет подтверждения')
+        if event.get('control')=='new':row+=' · начат новый разговор'
         if event.get('error'):row+=' ('+str(event['error'])[:40]+')'
         if event.get('audio_ms'):row+=' · '+str(round(event['audio_ms']/1000,1))+' с'
         ref=event.get('ref')

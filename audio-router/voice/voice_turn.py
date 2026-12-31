@@ -5,6 +5,10 @@ import time, urllib.request, wave
 import tempfile
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE if (HERE/'dialog_control.py').is_file() else HERE.parents[1]/'server'))
+from dialog_control import new_dialog
+
 ROOT = Path('/var/lib/yagpt-voice')
 REPORT = Path('/var/lib/yagpt-voice-report/events.json')
 ORIGIN = 'https://routerai.ru/api/v1/'
@@ -21,6 +25,10 @@ def command_from(text, confident):
     if match and match.start()<32:
         return text[match.end():].strip()
     if confident and not match and len(re.findall(r'\w+', text))>=2:
+        # A strong local wake was sometimes transcribed as "Чарли".
+        rest=re.sub(r'^чарли[,! ]+','',text,flags=re.I)
+        if rest!=text and new_dialog(rest):
+            return rest
         return text
     return None
 
@@ -75,6 +83,12 @@ def record(event,stage,**data):
 
 def ask(words,event):
     file=ROOT/'context.json'
+    if new_dialog(words):
+        # main holds the station's inflight lock. The next utterance opens a
+        # new thread on demand, even if synthesizing this acknowledgement fails.
+        file.unlink(missing_ok=True)
+        event['control']='new'
+        return 'Начинаем новый разговор.'
     session=json.loads(file.read_text()) if file.exists() else {}
     ref=session.get('thread') if time.time()-session.get('time',0)<600 else None
     # Room speech is not owner authentication. No owner tools or private chats.

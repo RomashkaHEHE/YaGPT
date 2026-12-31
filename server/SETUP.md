@@ -76,7 +76,7 @@ Python 3.10+ без сторонних пакетов. Память рецепт
 
 ### Диалоги, фоновая очередь и кэш
 
-На стороне агента установите рядом с chat_turn.py модули conversation.py,
+На стороне агента установите рядом с chat_turn.py модули conversation.py, dialog_control.py,
 task_worker.py и midi_mcp.py. Для пользователя yagpt создайте каталоги 0700:
  /var/lib/yagpt/conversations и /var/lib/yagpt/work/background.
 Установите и запустите yagpt-worker.service. После обновления также обновите
@@ -158,7 +158,11 @@ static_site.py и yagpt-dialog@.service. Каталог /var/lib/yagpt/work/fami
 ### Самодиагностика
 
 Установите voice_history.py рядом с chat_turn.py и midi_mcp.py на сервере
-диалогов. Для voice_turn.py нужен каталог /var/lib/yagpt-voice-report c
+диалогов. Установите dialog_control.py рядом с voice_turn.py до обновления
+голосовой службы. Фраза «Джарвис, закончи текущий диалог и создай новый чат»
+отвязывает текущую голосовую сессию Миди. Следующий вопрос открывает новую
+сессию. В личном Telegram та же фраза эквивалентна /new в текущем канале.
+Для voice_turn.py нужен каталог /var/lib/yagpt-voice-report c
 владельцем yagpt-voice, группой yagpt и правами 2750. События заменяются
 атомарно, режим файла 0640. В них только время, стадия, длительности,
 тип сбоя и ссылка на диалог, без PCM. Видимы последние 48 событий за сутки.

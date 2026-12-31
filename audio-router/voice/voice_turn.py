@@ -84,12 +84,10 @@ def record(event,stage,**data):
 
 def ask(words,event):
     file=ROOT/'context.json'
-    if new_dialog(words):
-        # main holds the station's inflight lock. The next utterance opens a
-        # new thread on demand, even if synthesizing this acknowledgement fails.
+    reset=new_dialog(words)
+    if reset:
         file.unlink(missing_ok=True)
         event['control']='new'
-        return 'Начинаем новый разговор.'
     instant=local_clock.answer(words)
     if instant:
         event['control']='clock'
@@ -98,11 +96,15 @@ def ask(words,event):
     ref=session.get('thread') if time.time()-session.get('time',0)<600 else None
     # Room speech is not owner authentication. No owner tools or private chats.
     prompt='Голосовой запрос со Станции Миди. Ответь для озвучки по-русски одной-двумя короткими фразами без разметки: '+words
+    if reset:prompt='/new'
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(65)
         s.connect('/run/yagpt-dialog.sock')
-        s.sendall(json.dumps(dict(text=prompt,group=True,guest=True,thread=ref)).encode()+b'\n')
+        s.sendall(json.dumps(dict(text=prompt,group=True,guest=True,station_voice=True,thread=ref)).encode()+b'\n')
         response=json.loads(s.makefile('rb').readline(200000))
+    if reset:
+        if response.get('text') and not response.get('thread'):return response['text']
+        raise ValueError('reset')
     if not response.get('text') or not response.get('thread'):raise ValueError('turn')
     event['ref']=response['thread']
     tmp=file.with_suffix('.tmp')

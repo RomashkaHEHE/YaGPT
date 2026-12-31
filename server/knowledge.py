@@ -380,6 +380,32 @@ def document(payload,workshop):
     return f'Сохранил «{name}» в личной базе. Разделов в поиске: {len(cards)}. ID {digest}.',target
 
 
+def document_parts(digest, query):
+    """Only score chunks of the file explicitly published to the room."""
+    if not re.fullmatch(r"[a-f0-9]{20}", digest):
+        raise ValueError("invalid digest")
+    prefix = "document." + digest + "."
+    with database() as c:
+        rows = c.execute(
+            "SELECT id,data FROM card WHERE kind='document' AND id GLOB ?", (prefix + "*",)
+        ).fetchall()
+    parts = {int(r["id"][len(prefix):]): json.loads(r["data"])["body"] for r in rows}
+    if not parts:
+        return {"error": "Нет доступных фрагментов"}
+    # Do not expose private paths, filenames, aliases, or other search results.
+    selected = sorted(parts)
+    if len(parts) > 3:
+        target = set(terms(query))
+        scores = {n: len(target.intersection(terms(body))) for n, body in parts.items()}
+        relevant = sorted((n for n in selected if scores[n]), key=lambda n: (-scores[n], n))
+        numbered = re.search(r"\b(?:част[ьи]|раздел[ае]?)\s*№?\s*(\d{1,4})\b", query, re.I)
+        if numbered and int(numbered[1]) in parts:
+            relevant.insert(0, int(numbered[1]))
+        overview = [selected[0], selected[-1], selected[len(parts)//2]]
+        selected = sorted(list(dict.fromkeys(relevant + overview))[:3])
+    return {"всего_частей": len(parts), "выдержки": {n: parts[n] for n in selected}}
+
+
 def enrich(batch=12):
     """Fill missing vectors outside request handling, without holding the write lock."""
     with database() as c:

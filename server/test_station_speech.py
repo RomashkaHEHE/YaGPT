@@ -1,4 +1,6 @@
 import subprocess
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 import chat_turn
@@ -16,7 +18,8 @@ class Speech(unittest.TestCase):
             speak.assert_called_once_with('Тест!')
 
     def test_room_is_verified_by_server(self):
-        with patch.object(chat_turn,'model_id',return_value='demo'),patch.object(chat_turn,'generate') as gen:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(chat_turn.sessions,'DB',Path(tmp)/'test.sqlite'), \
+                patch.object(chat_turn,'model_id',return_value='demo'),patch.object(chat_turn,'generate',return_value={'text':'ok'}) as gen:
             message=dict(guest=True,group=True,text='Скажи на колонке: не надо',station_voice=True)
             chat_turn.answer(message)
             self.assertEqual(gen.call_args.args[3],'guest')

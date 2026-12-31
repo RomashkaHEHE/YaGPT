@@ -46,14 +46,18 @@ class DialogControl(unittest.TestCase):
                 patch.object(voice.socket,'socket') as sock:
             file=Path(tmp)/'context.json'
             file.write_text(json.dumps(dict(thread='old',time=time.time())))
+            remote=sock.return_value.__enter__.return_value
+            remote.makefile.return_value.readline.return_value=json.dumps({'text':'Начинаем новый разговор.'}).encode()
             event={}
             command=voice.command_from(REQUEST,False)
             self.assertIn('новый разговор',voice.ask(command,event))
             self.assertEqual(event,{'control':'new'})
             self.assertFalse(file.exists())
             voice.ask('новый чат',{})
-            sock.assert_not_called()
-            remote=sock.return_value.__enter__.return_value
+            resets=[json.loads(c.args[0]) for c in remote.sendall.call_args_list]
+            self.assertEqual([x['text'] for x in resets],['/new','/new'])
+            self.assertTrue(all(x['guest'] and x['group'] and x['station_voice'] for x in resets))
+            remote.sendall.reset_mock()
             remote.makefile.return_value.readline.return_value=b'{"text":"ok","thread":"fresh"}'
             voice.ask('Первый вопрос',{})
             voice.ask('Следующий вопрос',{})

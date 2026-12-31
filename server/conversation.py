@@ -144,6 +144,22 @@ def summary(row):
     return f"№{row['id']} · {state} · {age(max(0,end-row['created']))} · {CHANNELS[row['source']]}\n{row['prompt'][:104]}"
 
 
+def task_prompt(text):
+    task=re.match(r'^(?:/task\s+|(?:джарвис[, ]+)?(?:в фоне|в фоновом режиме|фоновая задача)[:, ]+)(.+)$',text.strip(),re.I|re.S)
+    report=re.match(r'^(?:джарвис[, ]+)?(?:так[, ]+)?(?:сделай|подготовь|составь|собери|напиши) (?:мне )?(?:подробный )?(?:отч[её]т|доклад)\s+.{4}',text.strip(),re.I|re.S)
+    return (task[1] if task else text).strip() if task or report else None
+
+
+def enqueue(c,channel,prompt,context):
+    if not prompt:return 'Укажите задание после /task.'
+    if c.execute("SELECT count(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0]>=12:
+        return 'Очередь заполнена. Проверьте /tasks.'
+    n=c.execute("INSERT INTO jobs(created,touched,source,prompt,state) VALUES(?,?,?,?,'queued')",(stamp(),stamp(),channel,prompt)).lastrowid
+    if context:
+        c.execute('INSERT INTO handoff VALUES(?,?)',(n,context))
+    return f'Задача №{n} принята. Можем продолжать разговор. Статус: /tasks, ответ: /result {n}.'
+
+
 def route(text,channel,previous=None):
     if channel not in CHANNELS:raise ValueError()
     q=text.strip().casefold().rstrip('?!., ')
@@ -165,7 +181,7 @@ def route(text,channel,previous=None):
         if q in ('/context','какой сейчас диалог'):
             return ('Текущий диалог №'+str(cur['id']) if cur else 'Новый диалог')+' · '+CHANNELS[channel]
         handoff=re.fullmatch(r'/link(?: (\d{1,9}))?|(?:я )?(?:тебе )?(?:сейчас )?(?:пришлю|отправлю|скину|продолжу) (?:тебе )?в (?:телеграм(?:е|ме)?|тг|telegram)(?: .*)?|продолжим (?:на колонке|на станции|в телеграме)',q)
-        if handoff:
+        if handoff and channel=='station':
             dest=c.execute('SELECT * FROM sessions WHERE id=?',(int(handoff[1]),)).fetchone() if handoff[1] else cur
             if not dest:return 'Сначала выберите диалог: /history, затем /link номер.'
             c.execute('DELETE FROM lanes')
@@ -205,20 +221,14 @@ def route(text,channel,previous=None):
             if row['state'] in ('queued','running'):return summary(row)+'\nТочного времени до завершения пока нет.'
             if row['state']=='done' and not check:return summary(row)+f"\nРезультат: /result {row['id']}"
             return summary(row)+'\n\n'+(row['result'] or 'Задача прервана, автоматического повтора нет.')
-        task=re.match(r'^(?:/task\s+|(?:джарвис[, ]+)?(?:в фоне|в фоновом режиме|фоновая задача)[:, ]+)(.+)$',text.strip(),re.I|re.S)
-        report=re.match(r'^(?:джарвис[, ]+)?(?:так[, ]+)?(?:сделай|подготовь|составь|собери|напиши) (?:мне )?(?:подробный )?(?:отч[её]т|доклад)\s+.{4}',text.strip(),re.I|re.S)
-        if task or report:
-            prompt=(task[1] if task else text).strip()
-            if not prompt:return 'Укажите задание после /task.'
-            if c.execute("SELECT count(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0]>=12:
-                return 'Очередь заполнена. Проверьте /tasks.'
-            n=c.execute("INSERT INTO jobs(created,touched,source,prompt,state) VALUES(?,?,?,?,'queued')",(stamp(),stamp(),channel,prompt)).lastrowid
+        prompt=task_prompt(text)
+        if prompt is not None:
+            context=''
             if cur:
                 recent=c.execute("SELECT brief FROM exchanges WHERE ref=? ORDER BY rowid DESC LIMIT 3",
                                  (cur['ref'],)).fetchall()
-                if recent:
-                    c.execute('INSERT INTO handoff VALUES(?,?)',(n,'\n'.join(r[0] for r in reversed(recent))[-2600:]))
-            return f'Задача №{n} принята. Можем продолжать разговор. Статус: /tasks, ответ: /result {n}.'
+                context='\n'.join(r[0] for r in reversed(recent))[-2600:]
+            return enqueue(c,channel,prompt,context)
     return None
 
 

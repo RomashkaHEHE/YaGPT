@@ -1,0 +1,12 @@
+[Unit]
+Description=Private YaGPT announcement synthesis
+
+[Socket]
+ListenStream=/run/yagpt-speech.sock
+SocketUser=yagpt
+SocketMode=0600
+Accept=yes
+MaxConnections=2
+
+[Install]
+WantedBy=sockets.target

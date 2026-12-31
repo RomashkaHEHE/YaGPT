@@ -6,6 +6,7 @@ import re
 import sqlite3
 import time
 from dialog_control import new_dialog
+import knowledge
 
 DB=Path('/var/lib/yagpt/conversations/index.sqlite')
 TTL=3600
@@ -27,6 +28,8 @@ def database():
         CREATE TABLE IF NOT EXISTS lanes(name TEXT PRIMARY KEY, ref TEXT);
         CREATE TABLE IF NOT EXISTS topic(ref TEXT PRIMARY KEY, title TEXT, brief TEXT);
         CREATE TABLE IF NOT EXISTS agents(name TEXT PRIMARY KEY, ref TEXT, touched INTEGER);
+        CREATE VIRTUAL TABLE IF NOT EXISTS exchanges USING fts5(ref UNINDEXED,brief UNINDEXED,terms);
+        CREATE TABLE IF NOT EXISTS handoff(job INTEGER PRIMARY KEY, context TEXT);
         """)
         with c:yield c
 
@@ -47,16 +50,39 @@ def describe(c,ref,prompt,answer):
     c.execute("""INSERT INTO topic VALUES(?,?,?) ON CONFLICT(ref) DO UPDATE SET
       title=CASE WHEN length(topic.title)<12 THEN excluded.title ELSE topic.title END,
       brief=excluded.brief""",(ref,title,brief))
+    remember_exchange(c,ref,prompt,answer)
+
+
+def remember_exchange(c,ref,prompt,answer):
+    pair=excerpt(prompt,1000)+' → '+excerpt(answer,2000)
+    c.execute("INSERT INTO exchanges VALUES(?,?,?)",(ref,pair,knowledge.flatten(pair)))
+
+
+def history_hits(c,query):
+    terms=list(dict.fromkeys(knowledge.terms(query)))[:18]
+    if not terms:return []
+    expr=' AND '.join('"'+w+'"' for w in terms)
+    return c.execute("""SELECT ref,brief FROM exchanges WHERE exchanges MATCH ?
+                        ORDER BY bm25(exchanges),rowid DESC LIMIT 100""",(expr,)).fetchall()
 
 
 def topics(c,query=''):
-    rows=c.execute("""SELECT s.*,t.title,t.brief FROM sessions s LEFT JOIN topic t ON t.ref=s.ref
-                      ORDER BY touched DESC,s.id DESC LIMIT 200""").fetchall()
-    if not query:return rows[:10]
-    def stems(s):
-        return {word[:5] for word in re.findall(r'[а-яa-z0-9]{3,}',s.casefold().replace('ё','е'))}
-    words=stems(query)
-    return [r for r in rows if words and words<=stems((r['title'] or '')+' '+(r['brief'] or ''))][:10]
+    base="""SELECT s.*,t.title,t.brief FROM sessions s LEFT JOIN topic t ON t.ref=s.ref """
+    if not query:return c.execute(base+"ORDER BY touched DESC,s.id DESC LIMIT 10").fetchall()
+    found={}
+    for row in history_hits(c,query):
+        if row['ref'] in found:continue
+        session=c.execute(base+"WHERE s.ref=?",(row['ref'],)).fetchone()
+        if session:
+            found[row['ref']]={**session,'brief':excerpt(row['brief'],240)}
+            if len(found)==10:break
+    return list(found.values())
+
+
+def job_context(job):
+    with database() as c:
+        row=c.execute('SELECT context FROM handoff WHERE job=?',(job,)).fetchone()
+        return row[0] if row else ''
 
 
 def listing(rows,cur):
@@ -187,6 +213,11 @@ def route(text,channel,previous=None):
             if c.execute("SELECT count(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0]>=12:
                 return 'Очередь заполнена. Проверьте /tasks.'
             n=c.execute("INSERT INTO jobs(created,touched,source,prompt,state) VALUES(?,?,?,?,'queued')",(stamp(),stamp(),channel,prompt)).lastrowid
+            if cur:
+                recent=c.execute("SELECT brief FROM exchanges WHERE ref=? ORDER BY rowid DESC LIMIT 3",
+                                 (cur['ref'],)).fetchall()
+                if recent:
+                    c.execute('INSERT INTO handoff VALUES(?,?)',(n,'\n'.join(r[0] for r in reversed(recent))[-2600:]))
             return f'Задача №{n} принята. Можем продолжать разговор. Статус: /tasks, ответ: /result {n}.'
     return None
 

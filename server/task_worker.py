@@ -29,7 +29,7 @@ def worker():
         try:
             path=Path('/var/lib/yagpt/work/background')/str(job)
             path.mkdir(mode=0o700,exist_ok=False)
-            result=generate(row['prompt'],None,model_id(),'worker',directory=path)
+            result=generate(row['prompt'],None,model_id(),'worker',directory=path,handoff=sessions.job_context(job))
         except Exception:
             result={'error':'Не удалось завершить. Перед повтором проверь результат.'}
         with sessions.database() as c:

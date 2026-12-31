@@ -59,6 +59,25 @@ def voice_text(voice):
     return transcribe(data)
 
 
+def document_turn(document,caption):
+    """Only called for the paired owner's private Telegram chat."""
+    name=document.get('file_name','')
+    if not re.fullmatch(r'[^/\\\x00-\x1f]{1,140}\.(?:txt|md|csv|json|log)',name,re.I):
+        return 'Для базы знаний пришли текстовый файл TXT, MD, CSV, JSON или LOG в UTF-8.'
+    if document.get('file_size',0)>384*1024:
+        return 'Файл превышает 384 КиБ. Пришли нужный раздел отдельно.'
+    try:
+        path=tg('getFile',file_id=document['file_id'])['file_path']
+        if not re.fullmatch(r'documents/[\w.-]+',path) or '..' in path:raise ValueError()
+        data=fetch('https://api.telegram.org/file/bot'+TOKEN+'/'+path,limit=384*1024)
+        if not data or b'\0' in data:raise ValueError()
+        data.decode('utf-8-sig')
+        reply=turn(caption or '',None,document={'name':name,'data':base64.b64encode(data).decode('ascii')})
+        return reply.get('text') or reply['error']
+    except (OSError,ValueError,KeyError,RuntimeError,subprocess.SubprocessError):
+        return 'Не получил подтверждение импорта. Проверь размер файла и кодировку UTF-8.'
+
+
 def transcribe(data):
     payload=dict(model='openai/whisper-large-v3-turbo',language='ru',
         input_audio={'format':'ogg','data':base64.b64encode(data).decode()})
@@ -199,6 +218,8 @@ def handle(msg,state):
             if not pending or pending['expires']<time.time():return 'Нет активного черновика.'
             text=pending['text']
         return family_answer(state,entry,text,group=False,uid=uid)
+    if 'document' in msg:
+        return document_turn(msg['document'],msg.get('caption','').strip())
     if text=='/new':
         state.pop('pending',None)
     if text in ('/format','/demo'):

@@ -8,6 +8,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE if (HERE/'dialog_control.py').is_file() else HERE.parents[1]/'server'))
 from dialog_control import new_dialog
+import local_clock
 
 ROOT = Path('/var/lib/yagpt-voice')
 REPORT = Path('/var/lib/yagpt-voice-report/events.json')
@@ -89,6 +90,10 @@ def ask(words,event):
         file.unlink(missing_ok=True)
         event['control']='new'
         return 'Начинаем новый разговор.'
+    instant=local_clock.answer(words)
+    if instant:
+        event['control']='clock'
+        return instant
     session=json.loads(file.read_text()) if file.exists() else {}
     ref=session.get('thread') if time.time()-session.get('time',0)<600 else None
     # Room speech is not owner authentication. No owner tools or private chats.

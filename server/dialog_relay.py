@@ -6,8 +6,8 @@ import sys
 
 
 def main():
-    data=json.loads(sys.stdin.buffer.readline(100000))
-    if not isinstance(data,dict) or set(data)-{'thread','text','group','channel','notifications','family','space','guest'}:
+    data=json.loads(sys.stdin.buffer.readline(600000))
+    if not isinstance(data,dict) or set(data)-{'thread','text','group','channel','notifications','family','space','guest','document'}:
         raise ValueError()
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(905)

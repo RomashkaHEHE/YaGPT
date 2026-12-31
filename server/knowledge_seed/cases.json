@@ -1,0 +1,503 @@
+[
+  {
+    "query": "Можешь промежуточную обработку аудио установить, чтобы точность определения повысить?",
+    "expected": [
+      "midi.audio.filter",
+      "midi.audio.routing"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "В какую точку аудиотракта Миди встроить шумодав, чтобы Алиса по-прежнему работала?",
+    "expected": [
+      "midi.audio.filter",
+      "midi.audio.routing"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Что за сокет pcm.sock, сколько у него каналов?",
+    "expected": [
+      "midi.audio.pcm"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Почему у подписчика PCM теряется соединение, когда он тормозит?",
+    "expected": [
+      "midi.audio.pcm"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Как проверить физическую кнопку микрофона?",
+    "expected": [
+      "midi.audio.mute"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "После теста микрофона Алиса перестала реагировать даже когда тест завершился. Что уже помогало?",
+    "expected": [
+      "midi.audio.recovery"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Слово Джарвис часто не срабатывает. За что отвечает порог 0,95?",
+    "expected": [
+      "midi.audio.wake"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Почему пропадает конец фразы, если я говорю долго?",
+    "expected": [
+      "midi.audio.endpoint"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Из-за телевизора ты плохо слышишь, как отделить мой голос от помех?",
+    "expected": [
+      "research.tv.speech"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Что показал тест с именем Марвин и шаблоном?",
+    "expected": [
+      "research.tv.baseline"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "После отключения электричества Джарвис на колонке сам запустится?",
+    "expected": [
+      "midi.boot.startup"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "После перезагрузки STARTER off, а SERVICE ready. Нормально?",
+    "expected": [
+      "midi.boot.startup"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Колонку сбросили к заводским настройкам. Как проверить что нужно восстановить?",
+    "expected": [
+      "midi.boot.restore"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Джарвис, ты не озвучил последний ответ на станции. Где это проверять?",
+    "expected": [
+      "midi.voice.diagnosis",
+      "midi.voice.playback"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Что означает NO_WAKE при распознавании обращения?",
+    "expected": [
+      "midi.voice.stt",
+      "midi.voice.diagnosis"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Что распознаёт речь при падении Voxtral?",
+    "expected": [
+      "midi.voice.stt"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Какой голос TTS озвучивает ответы на колонке?",
+    "expected": [
+      "midi.voice.playback"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Как устроен формат пакета у voice-client?",
+    "expected": [
+      "midi.voice.protocol"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Почему кольцо мигает оранжевым, а иногда загорается красным?",
+    "expected": [
+      "midi.voice.indication"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "После перепривязки станции к аккаунту Яндекса вижу 404",
+    "expected": [
+      "midi.cloud.binding"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Выведи смайлик на дисплей часов колонки",
+    "expected": [
+      "midi.display.segments"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Как сделать плавную анимацию подсветки на светодиодах кольца?",
+    "expected": [
+      "midi.lights.ring"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Как проверить связь с Миди через туннель SSH?",
+    "expected": [
+      "system.station.link"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Где работает наш Telegram-бот, на каком VPS?",
+    "expected": [
+      "system.deployment"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Куда сохранять собственные скрипты, чтобы использовать из других заданий?",
+    "expected": [
+      "system.workshop"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Где проверять статус фонового задания с отчётом?",
+    "expected": [
+      "system.tasks"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Почему разговор на Миди не появился в личном Телеграме?",
+    "expected": [
+      "system.dialogs"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Как создать агента Повар с любимыми сайтами?",
+    "expected": [
+      "system.personas"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Как узнать, подключён ли бот к семейному чату?",
+    "expected": [
+      "telegram.family"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Сколько токенов идёт из кэша и как это считается?",
+    "expected": [
+      "system.usage"
+    ],
+    "split": "dev"
+  },
+  {
+    "query": "Сколько сейчас времени?",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "Какой сегодня день недели?",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "Джарвис, привет",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "Спасибо за помощь!",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "Дай рецепт супа с картофелем",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "Поставь таймер на десять секунд",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "Как включить шумоподавление в наушниках?",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "Нарисуй картину маслом на тему заката",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "Найди фильм про робота по имени Марвин",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "Как лучше приготовить индейку на гриле?",
+    "expected": [],
+    "split": "dev"
+  },
+  {
+    "query": "У меня в комнате идёт сериал. Можно сделать так, чтобы ты различал, когда зову именно я?",
+    "expected": [
+      "research.tv.speech",
+      "midi.audio.filter"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "При одинаковой громкости диктора из телека и меня какой способ разделения мы хотели сравнить?",
+    "expected": [
+      "research.tv.speech"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Может, просто сравнивать каждый звук с эталонной записью имени, или мы это уже пробовали?",
+    "expected": [
+      "research.tv.baseline"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Почему встроенный ассистент больше не отзывается после того, как два процесса полезли за звуком?",
+    "expected": [
+      "midi.audio.recovery",
+      "midi.audio.routing"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Я успеваю назвать только половину продуктов, а ты уже отправляешь вопрос. Как решается, когда я договорил?",
+    "expected": [
+      "midi.audio.endpoint"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Где можно почистить сигнал, пока ещё не было срабатывания по имени?",
+    "expected": [
+      "midi.audio.filter",
+      "midi.audio.pcm"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Распозналась неправильная команда, но перед этим ты точно услышал обращение. В каком месте проверять текст?",
+    "expected": [
+      "midi.voice.stt",
+      "midi.voice.diagnosis"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Хочу понять, на какой стадии всё застряло, когда индикатор надолго стал фиолетовым",
+    "expected": [
+      "midi.voice.indication"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "В отчёте написано sent, но динамики молчат. Это подтверждает, что меняли звук?",
+    "expected": [
+      "midi.voice.diagnosis",
+      "midi.voice.playback"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Станция отвечает в умном доме. Означает ли это, что голосовой канал на сервер тоже исправен?",
+    "expected": [
+      "midi.cloud.binding",
+      "system.station.link",
+      "midi.voice.diagnosis"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Поднимется ли всё, если вынуть вилку колонки и через минуту вернуть в розетку?",
+    "expected": [
+      "midi.boot.startup"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "После обновления ПО на устройстве осталась ли поддержка прежней сборки детектора?",
+    "expected": [
+      "midi.boot.restore",
+      "midi.audio.wake"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Какая часть дизайна передней панели мешает вывести произвольную картинку вместо цифр?",
+    "expected": [
+      "midi.display.segments"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "У логотипа и ободка одинаковое количество управляемых точек?",
+    "expected": [
+      "midi.lights.ring"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Почему музыка и речь становятся громче вместе?",
+    "expected": [
+      "midi.voice.playback"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Какая у нас защита от подвисшего получателя сэмплов в звуковой ветке?",
+    "expected": [
+      "midi.audio.pcm"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Почему, пока станция говорит, её нельзя прервать обращением?",
+    "expected": [
+      "midi.audio.wake"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "После отключения микрофона что происходит с данными, которые уже успели уйти?",
+    "expected": [
+      "midi.audio.mute"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "В каком месте сервиса живёт очередь поручений и как она переживает смену беседы?",
+    "expected": [
+      "system.tasks"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Если я поправлю исходник в папке YaGPT, у действующего сервиса сразу изменится поведение?",
+    "expected": [
+      "system.workshop",
+      "system.deployment"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Может ли бот пропускать мои реплики в нашей группе, хотя в списке участников он есть?",
+    "expected": [
+      "telegram.family"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Я с тобой только что говорил вслух. Почему бот этого не помнит?",
+    "expected": [
+      "system.dialogs"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Почему счётчик входа такой большой, когда я задал всего один короткий вопрос?",
+    "expected": [
+      "system.usage"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "При добавлении источника в профиль помощника страницы автоматически загружаются к нему в память?",
+    "expected": [
+      "system.personas"
+    ],
+    "split": "holdout"
+  },
+  {
+    "query": "Какой сейчас час?",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Кто придумал телевизор?",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Посоветуй сериал с хорошей озвучкой",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Что значит ALSA в резюме программиста, переведи аббревиатуру",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Когда следующая встреча?",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Шум в ушах после концерта, что делать?",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Нужна инструкция к кнопкам на пульте от ТВ",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Какая температура на улице?",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Запомни, что я добавил две морковки",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Какие часы купить дедушке?",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Отправь рецепт в семейный чат",
+    "expected": [],
+    "split": "holdout"
+  },
+  {
+    "query": "Новый чат",
+    "expected": [],
+    "split": "holdout"
+  }
+]

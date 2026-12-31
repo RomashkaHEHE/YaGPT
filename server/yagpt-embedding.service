@@ -1,0 +1,18 @@
+[Unit]
+Description=YaGPT multilingual semantic search
+
+[Service]
+User=yagpt
+Group=yagpt
+WorkingDirectory=/var/lib/yagpt/knowledge-model
+ExecStart=/var/lib/yagpt/knowledge-model/venv/bin/python -I /usr/local/lib/yagpt/embedding_service.py
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryMax=625M
+CPUQuota=85%
+Nice=6
+TasksMax=16
+UMask=0077

@@ -1,0 +1,15 @@
+#!/bin/sh
+# OpenSSH client for the owner's existing Midi tunnel. Keep stdin binary-safe.
+set -eu
+export SHELL=/bin/sh
+set -- root@127.0.0.1 "$@"
+if [ "${CODEX_NETWORK_PROXY_ACTIVE:-}" = 1 ]; then
+    proxy=${ALL_PROXY#socks5h://127.0.0.1:}
+    case "$proxy" in ''|*[!0-9]*) echo "Invalid Codex SOCKS proxy" >&2; exit 1;; esac
+    set -- -o "ProxyCommand=/usr/bin/nc -X 5 -x 127.0.0.1:$proxy %h %p" "$@"
+fi
+exec /usr/bin/ssh -F /dev/null -T -p 2222 -o BatchMode=yes -o ConnectTimeout=8 \
+    -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes \
+    -o HostKeyAlgorithms=ssh-ed25519 -o GlobalKnownHostsFile=/dev/null \
+    -o UserKnownHostsFile=/usr/local/lib/yagpt/midi_known_hosts \
+    -o ClearAllForwardings=yes -o ForwardAgent=no -o IdentitiesOnly=yes "$@"

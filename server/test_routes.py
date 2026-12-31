@@ -8,6 +8,19 @@ import midi_mcp
 
 
 class Routes(unittest.TestCase):
+    def test_station_ssh_scope(self):
+        with patch.object(chat, "MIDI_CLIENT") as client, patch.object(chat, "MIDI_HOSTS") as hosts:
+            client.is_file.return_value = hosts.is_file.return_value = True
+            for channel in ("telegram", "voice", "worker"):
+                flags, hint = chat.station_access(channel, None)
+                self.assertIn("127.0.0.1", " ".join(flags))
+                self.assertIn("midi-ssh", hint)
+            for channel in ("guest", "station", "group", "family", "unknown"):
+                self.assertEqual(chat.station_access(channel, None), ([], ""))
+            self.assertEqual(chat.station_access("telegram", {"name": "Повар"}), ([], ""))
+            hosts.is_file.return_value = False
+            self.assertEqual(chat.station_access("telegram", None), ([], ""))
+
     @patch.object(midi_mcp,'FAMILY_ONLY',True)
     def test_shared_tool_boundary(self):
         tools=midi_mcp.dispatch(dict(id=1,method='tools/list'))['result']['tools']
